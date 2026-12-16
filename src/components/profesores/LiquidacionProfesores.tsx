@@ -10,6 +10,11 @@ const inputClass =
 
 const labelClass = 'block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5';
 
+type ClassWithClient = ProfessorClass & {
+  sale: { customer_name: string | null } | null;
+  session: { titular_name: string | null } | null;
+};
+
 type Tab = 'liquidacion' | 'historial';
 
 function fmtPesos(n: number): string {
@@ -31,7 +36,7 @@ function firstOfMonthISO(): string {
 export default function LiquidacionProfesores({ userName, shiftId }: { userName: string; shiftId: string | null }) {
   const [tab, setTab] = useState<Tab>('liquidacion');
   const [professors, setProfessors] = useState<Professor[]>([]);
-  const [classes, setClasses] = useState<ProfessorClass[]>([]);
+  const [classes, setClasses] = useState<ClassWithClient[]>([]);
   const [settlements, setSettlements] = useState<(ProfessorSettlement & { payments: ProfessorSettlementPayment[]; item_count: number })[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -91,7 +96,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
     setRateOverrides({});
     let query = supabase
       .from('professor_classes')
-      .select('*')
+      .select('*, sale:sales!sale_id(customer_name), session:court_sessions!court_session_id(titular_name)')
       .gte('class_date', fromDate)
       .lte('class_date', toDate)
       .order('class_date', { ascending: false });
@@ -101,7 +106,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
       if (statusFilter === 'liquidada') query = query.eq('settlement_status', 'liquidada');
     }
     const { data } = await query;
-    setClasses((data || []) as ProfessorClass[]);
+    setClasses((data || []) as ClassWithClient[]);
     setLoading(false);
   };
 
@@ -456,6 +461,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                       <th className="px-3 py-2"></th>
                       <th className="px-3 py-2">Fecha</th>
                       <th className="px-3 py-2">Profesor</th>
+                      <th className="px-3 py-2">Cliente</th>
                       <th className="px-3 py-2">Producto</th>
                       <th className="px-3 py-2 text-right">Bruto</th>
                       <th className="px-3 py-2 text-right">Cobrado</th>
@@ -477,6 +483,9 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                           </td>
                           <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">{c.class_date}{c.class_time ? ` ${c.class_time}` : ''}</td>
                           <td className="px-3 py-2.5 font-semibold text-slate-800">{c.professor_name}</td>
+                          <td className="px-3 py-2.5 min-w-32 text-slate-800">
+                            {c.sale?.customer_name?.trim() || c.session?.titular_name?.trim() || 'Sin cliente registrado'}
+                          </td>
                           <td className="px-3 py-2.5 text-slate-600">{c.product_name}</td>
                           <td className="px-3 py-2.5 text-right text-slate-700">${fmtPesos(c.gross_amount)}</td>
                           <td className="px-3 py-2.5 text-right text-slate-700">${fmtPesos(c.collected_amount)}</td>
