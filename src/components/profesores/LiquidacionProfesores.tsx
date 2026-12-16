@@ -1,3 +1,4 @@
+import ProfessorSettlementDetail from './ProfessorSettlementDetail';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase, Professor, ProfessorClass, ProfessorSettlement, ProfessorSettlementPayment } from '../../lib/supabase';
 import {
@@ -599,9 +600,12 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
             const isExpanded = expanded.has(s.id);
             return (
               <div key={s.id} className="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
+                <div className="flex items-center gap-3 px-5 py-4 hover:bg-slate-50 transition-colors">
                 <button
+                  type="button"
                   onClick={() => toggleExpand(s.id)}
-                  className="w-full flex items-center justify-between px-5 py-4 hover:bg-slate-50 transition-colors"
+                  aria-expanded={isExpanded}
+                  className="min-w-0 flex-1 flex flex-wrap items-center justify-between gap-3 text-left"
                 >
                   <div className="flex items-center gap-3">
                     {isExpanded ? <ChevronDown size={18} className="text-slate-400" /> : <ChevronRight size={18} className="text-slate-400" />}
@@ -616,16 +620,15 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                       <p className="text-xs text-slate-500">Comisión</p>
                       <p className="font-bold text-slate-800">${fmtPesos(s.total_commission)}</p>
                     </div>
-                    {balance > 0.01 && s.status !== 'anulada' && (
-                      <button
-                        onClick={(e) => { e.stopPropagation(); openPayModal(s); }}
-                        className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm shadow transition-colors"
-                      >
-                        Registrar pago
-                      </button>
-                    )}
                   </div>
                 </button>
+                {balance > 0.01 && s.status !== 'anulada' && (
+                  <button type="button" onClick={() => openPayModal(s)}
+                    className="shrink-0 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-semibold text-sm shadow transition-colors">
+                    Registrar pago
+                  </button>
+                )}
+                </div>
 
                 {isExpanded && (
                   <div className="border-t border-slate-100 p-5 space-y-4">
@@ -647,6 +650,8 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                         <p className={`font-bold ${balance > 0.01 ? 'text-rose-600' : 'text-emerald-600'}`}>${fmtPesos(balance)}</p>
                       </div>
                     </div>
+
+                    <ProfessorSettlementDetail settlement={s} />
 
                     {s.payments.length > 0 && (
                       <div>
