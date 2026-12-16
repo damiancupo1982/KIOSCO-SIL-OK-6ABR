@@ -360,7 +360,7 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
                 {currentView === 'liquidacion' && <LiquidacionProfesores userName={shift?.user_name ?? ''} shiftId={shift?.id ?? null} />}
                 {currentView === 'reservas' && <Reservas shift={shift} />}
                 {currentView === 'reportes' && <Reportes />}
-                {currentView === 'configuracion' && operator.admin && <Configuracion />}</>
+                {currentView === 'configuracion' && operator.admin && <Configuracion />}</>}
               </div>
             </div>
           </main>

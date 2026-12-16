@@ -3,8 +3,6 @@ import { useState, useEffect } from 'react';
 import { supabase, User, Configuration, Shift, CashTransaction } from '../lib/supabase';
 import { Settings, Users, Building2, Plus, Edit, Trash2, Eye, EyeOff, Wallet, Database, Download, Mail, Upload, AlertTriangle } from 'lucide-react';
 
-
-
 type ConfigTab = 'general' | 'users' | 'cierres' | 'backup';
 
 interface ShiftClosureSummary {
@@ -22,22 +20,11 @@ interface ShiftClosureSummary {
 }
 
 export default function Configuracion() {
-  const isAuthorized = true;
-
 
 
   const [activeTab, setActiveTab] = useState<ConfigTab>('general');
 
   const [config, setConfig] = useState<Configuration | null>(null);
-
-
-
-
-
-
-
-
-
 
   const [closures, setClosures] = useState<ShiftClosureSummary[]>([]);
   const [loadingClosures, setLoadingClosures] = useState(false);
@@ -53,20 +40,11 @@ export default function Configuracion() {
 
   // Solo carga datos si el súper admin se autenticó
   useEffect(() => {
-    if (isAuthorized) {
+
 
       loadConfig();
       loadClosures();
-    }
-  }, [isAuthorized]);
-
-
-
-
-
-
-
-
+  }, []);
 
   const loadConfig = async () => {
     const { data } = await supabase
@@ -159,53 +137,6 @@ export default function Configuracion() {
     setLoadingClosures(false);
   };
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!config) return;
@@ -226,17 +157,6 @@ export default function Configuracion() {
     alert('Configuración guardada correctamente');
     window.location.reload();
   };
-
-
-
-
-
-
-
-
-
-
-
 
   const createBackup = async () => {
     setBackupLoading(true);
@@ -275,10 +195,6 @@ export default function Configuracion() {
       backup.data.shifts = shiftsData || [];
 
       // Las cuentas se conservan fuera de los archivos de restauración.
-
-
-
-
 
       const { data: configData } = await supabase
         .from('configuration')
@@ -374,11 +290,6 @@ export default function Configuracion() {
         await supabase.from('configuration').insert(backup.data.configuration);
       }
 
-
-
-
-
-
       setRestoreMessage('Restaurando productos...');
       if (backup.data.products && backup.data.products.length > 0) {
         await supabase.from('products').insert(backup.data.products);
@@ -416,56 +327,6 @@ export default function Configuracion() {
       setRestoreLoading(false);
     }
   };
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   return (
     <div className="space-y-6">
@@ -624,110 +485,6 @@ export default function Configuracion() {
       )}
 
       {activeTab === 'users' && <Usuarios />}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
       {/* TAB: CIERRES DE TURNO */}
       {activeTab === 'cierres' && (
@@ -1138,112 +895,3 @@ export default function Configuracion() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
