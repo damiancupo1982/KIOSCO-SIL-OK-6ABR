@@ -43,6 +43,8 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
   useEffect(() => {
     if (shift) {
       loadTransactions();
+      const timer=setInterval(()=>{ if(!document.hidden){loadTransactions();loadMethodBalances();} },15000);
+      return ()=>clearInterval(timer);
     }
   }, [shift, dateFilter, customDateFrom, customDateTo]);
 

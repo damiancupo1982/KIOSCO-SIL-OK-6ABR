@@ -3,7 +3,14 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+ global:{fetch: (url,init)=>{
+   const headers=new Headers(init?.headers);
+   const token=sessionStorage.getItem('sil.session');
+   if(token)headers.set('x-client-info','sil/'+token);
+   return fetch(url,{...init,headers});
+ }}
+});
 
 export interface Product {
   id: string;

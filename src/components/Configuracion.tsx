@@ -1,8 +1,9 @@
+import Usuarios from './Usuarios';
 import { useState, useEffect } from 'react';
 import { supabase, User, Configuration, Shift, CashTransaction } from '../lib/supabase';
 import { Settings, Users, Building2, Plus, Edit, Trash2, Eye, EyeOff, Wallet, Database, Download, Mail, Upload, AlertTriangle } from 'lucide-react';
 
-const SUPER_ADMIN_KEY = '842114';
+
 
 type ConfigTab = 'general' | 'users' | 'cierres' | 'backup';
 
@@ -21,22 +22,22 @@ interface ShiftClosureSummary {
 }
 
 export default function Configuracion() {
-  const [isAuthorized, setIsAuthorized] = useState(false);
-  const [superKeyInput, setSuperKeyInput] = useState('');
-  const [keyError, setKeyError] = useState('');
+  const isAuthorized = true;
+
+
 
   const [activeTab, setActiveTab] = useState<ConfigTab>('general');
-  const [users, setUsers] = useState<User[]>([]);
+
   const [config, setConfig] = useState<Configuration | null>(null);
-  const [showUserModal, setShowUserModal] = useState(false);
-  const [editingUser, setEditingUser] = useState<User | null>(null);
-  const [showPassword, setShowPassword] = useState(false);
-  const [userForm, setUserForm] = useState({
-    username: '',
-    password: '',
-    full_name: '',
-    role: 'vendedor' as 'admin' | 'vendedor'
-  });
+
+
+
+
+
+
+
+
+
 
   const [closures, setClosures] = useState<ShiftClosureSummary[]>([]);
   const [loadingClosures, setLoadingClosures] = useState(false);
@@ -53,19 +54,19 @@ export default function Configuracion() {
   // Solo carga datos si el súper admin se autenticó
   useEffect(() => {
     if (isAuthorized) {
-      loadUsers();
+
       loadConfig();
       loadClosures();
     }
   }, [isAuthorized]);
 
-  const loadUsers = async () => {
-    const { data } = await supabase
-      .from('users')
-      .select('*')
-      .order('created_at', { ascending: false });
-    setUsers(data || []);
-  };
+
+
+
+
+
+
+
 
   const loadConfig = async () => {
     const { data } = await supabase
@@ -158,52 +159,52 @@ export default function Configuracion() {
     setLoadingClosures(false);
   };
 
-  const handleSaveUser = async (e: React.FormEvent) => {
-    e.preventDefault();
 
-    if (editingUser) {
-      await supabase
-        .from('users')
-        .update({
-          username: userForm.username,
-          password: userForm.password,
-          full_name: userForm.full_name,
-          role: userForm.role,
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', editingUser.id);
-    } else {
-      await supabase.from('users').insert([userForm]);
-    }
 
-    loadUsers();
-    setShowUserModal(false);
-    setEditingUser(null);
-    setUserForm({
-      username: '',
-      password: '',
-      full_name: '',
-      role: 'vendedor'
-    });
-  };
 
-  const handleEditUser = (user: User) => {
-    setEditingUser(user);
-    setUserForm({
-      username: user.username,
-      password: user.password,
-      full_name: user.full_name,
-      role: user.role
-    });
-    setShowUserModal(true);
-  };
 
-  const handleDeleteUser = async (id: string) => {
-    if (confirm('¿Estás seguro de eliminar este usuario?')) {
-      await supabase.from('users').delete().eq('id', id);
-      loadUsers();
-    }
-  };
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -226,16 +227,16 @@ export default function Configuracion() {
     window.location.reload();
   };
 
-  const handleSuperLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (superKeyInput.trim() === SUPER_ADMIN_KEY) {
-      setIsAuthorized(true);
-      setKeyError('');
-      setSuperKeyInput('');
-    } else {
-      setKeyError('Clave incorrecta. No podés ingresar al módulo.');
-    }
-  };
+
+
+
+
+
+
+
+
+
+
 
   const createBackup = async () => {
     setBackupLoading(true);
@@ -273,11 +274,11 @@ export default function Configuracion() {
         .order('start_date', { ascending: false });
       backup.data.shifts = shiftsData || [];
 
-      const { data: usersData } = await supabase
-        .from('users')
-        .select('*')
-        .order('created_at', { ascending: false });
-      backup.data.users = usersData || [];
+      // Las cuentas se conservan fuera de los archivos de restauración.
+
+
+
+
 
       const { data: configData } = await supabase
         .from('configuration')
@@ -365,7 +366,7 @@ export default function Configuracion() {
       await supabase.from('sales').delete().neq('id', '00000000-0000-0000-0000-000000000000');
       await supabase.from('shifts').delete().neq('id', '00000000-0000-0000-0000-000000000000');
       await supabase.from('products').delete().neq('id', '00000000-0000-0000-0000-000000000000');
-      await supabase.from('users').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+
 
       setRestoreMessage('Restaurando configuración...');
       if (backup.data.configuration && backup.data.configuration.length > 0) {
@@ -373,10 +374,10 @@ export default function Configuracion() {
         await supabase.from('configuration').insert(backup.data.configuration);
       }
 
-      setRestoreMessage('Restaurando usuarios...');
-      if (backup.data.users && backup.data.users.length > 0) {
-        await supabase.from('users').insert(backup.data.users);
-      }
+
+
+
+
 
       setRestoreMessage('Restaurando productos...');
       if (backup.data.products && backup.data.products.length > 0) {
@@ -416,56 +417,56 @@ export default function Configuracion() {
     }
   };
 
-  // Pantalla de clave de Súper Administrador
-  if (!isAuthorized) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <div className="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md border border-slate-200">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="p-3 rounded-xl bg-gradient-to-r from-slate-700 to-slate-900 text-white">
-              <Settings size={24} />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold text-slate-800">
-                Acceso Súper Administrador
-              </h2>
-              <p className="text-sm text-slate-500">
-                Ingresá la clave para acceder a la configuración del sistema.
-              </p>
-            </div>
-          </div>
 
-          <form onSubmit={handleSuperLogin} className="space-y-4">
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">
-                Clave de Súper Administrador
-              </label>
-              <input
-                type="password"
-                value={superKeyInput}
-                onChange={(e) => setSuperKeyInput(e.target.value)}
-                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-slate-700 focus:border-transparent"
-                placeholder="••••••"
-                autoFocus
-              />
-              {keyError && (
-                <p className="text-sm text-red-600 mt-2">{keyError}</p>
-              )}
-            </div>
 
-            <button
-              type="submit"
-              className="w-full bg-gradient-to-r from-slate-700 to-slate-900 hover:from-slate-800 hover:to-black text-white px-6 py-3 rounded-xl font-semibold shadow-lg transition-all"
-            >
-              Ingresar
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
 
-  // Si la clave es correcta, se muestra el módulo completo
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   return (
     <div className="space-y-6">
       {/* Tabs */}
@@ -622,111 +623,111 @@ export default function Configuracion() {
         </div>
       )}
 
-      {/* TAB: USUARIOS */}
-      {activeTab === 'users' && (
-        <>
-          <div className="flex justify-between items-center">
-            <h3 className="text-xl font-bold text-slate-800">
-              Gestión de Usuarios
-            </h3>
-            <button
-              onClick={() => {
-                setEditingUser(null);
-                setUserForm({
-                  username: '',
-                  password: '',
-                  full_name: '',
-                  role: 'vendedor'
-                });
-                setShowUserModal(true);
-              }}
-              className="bg-gradient-to-r from-purple-500 to-pink-600 hover:from-purple-600 hover:to-pink-700 text-white px-6 py-2.5 rounded-xl flex items-center gap-2 shadow-lg transition-all"
-            >
-              <Plus size={20} />
-              Nuevo Usuario
-            </button>
-          </div>
+      {activeTab === 'users' && <Usuarios />}
 
-          <div className="bg-white rounded-xl shadow-lg overflow-hidden">
-            <table className="w-full">
-              <thead className="bg-slate-100">
-                <tr>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">
-                    Usuario
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">
-                    Nombre Completo
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">
-                    Rol
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">
-                    Estado
-                  </th>
-                  <th className="px-6 py-3 text-left text-xs font-semibold text-slate-600 uppercase">
-                    Acciones
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((user) => (
-                  <tr
-                    key={user.id}
-                    className="border-t border-slate-200 hover:bg-slate-50"
-                  >
-                    <td className="px-6 py-4 text-sm font-medium text-slate-700">
-                      {user.username}
-                    </td>
-                    <td className="px-6 py-4 text-sm text-slate-700">
-                      {user.full_name}
-                    </td>
-                    <td className="px-6 py-4 text-sm">
-                      <span
-                        className={`inline-block px-3 py-1 rounded-full text-xs font-medium ${
-                          user.role === 'admin'
-                            ? 'bg-purple-100 text-purple-700'
-                            : 'bg-blue-100 text-blue-700'
-                        }`}
-                      >
-                        {user.role === 'admin'
-                          ? 'Administrador'
-                          : 'Vendedor'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-sm">
-                      <span
-                        className={`inline-block px-3 py-1 rounded-full text-xs font-medium ${
-                          user.active
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {user.active ? 'Activo' : 'Inactivo'}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-sm">
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => handleEditUser(user)}
-                          className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-all"
-                        >
-                          <Edit size={18} />
-                        </button>
-                        <button
-                          onClick={() => handleDeleteUser(user.id)}
-                          className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-all"
-                        >
-                          <Trash2 size={18} />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
       {/* TAB: CIERRES DE TURNO */}
       {activeTab === 'cierres' && (
@@ -1134,113 +1135,115 @@ export default function Configuracion() {
         </div>
       )}
 
-      {/* MODAL USUARIO */}
-      {showUserModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl">
-            <div className="bg-gradient-to-r from-purple-500 to-pink-600 p-6 rounded-t-2xl">
-              <h3 className="text-2xl font-bold text-white">
-                {editingUser ? 'Editar Usuario' : 'Nuevo Usuario'}
-              </h3>
-            </div>
-
-            <form onSubmit={handleSaveUser} className="p-6 space-y-4">
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Usuario *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={userForm.username}
-                  onChange={(e) =>
-                    setUserForm({ ...userForm, username: e.target.value })
-                  }
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Contraseña *
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    value={userForm.password}
-                    onChange={(e) =>
-                      setUserForm({ ...userForm, password: e.target.value })
-                    }
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl pr-12"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                  >
-                    {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Nombre Completo *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={userForm.full_name}
-                  onChange={(e) =>
-                    setUserForm({ ...userForm, full_name: e.target.value })
-                  }
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Rol *
-                </label>
-                <select
-                  required
-                  value={userForm.role}
-                  onChange={(e) =>
-                    setUserForm({
-                      ...userForm,
-                      role: e.target.value as 'admin' | 'vendedor'
-                    })
-                  }
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
-                >
-                  <option value="vendedor">Vendedor</option>
-                  <option value="admin">Administrador</option>
-                </select>
-              </div>
-
-              <div className="flex gap-3 pt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowUserModal(false);
-                    setEditingUser(null);
-                  }}
-                  className="flex-1 px-6 py-3 border-2 border-slate-300 text-slate-700 font-semibold rounded-xl hover:bg-slate-50"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-600 text-white font-semibold rounded-xl hover:from-purple-600 hover:to-pink-700 shadow-lg"
-                >
-                  Guardar
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

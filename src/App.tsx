@@ -1,207 +1,64 @@
-import { useState, useEffect } from 'react';
-import { supabase, Shift } from './lib/supabase';
+import { useState, useRef, useEffect } from 'react';
 import Dashboard from './components/Dashboard';
-import { Store, LogIn, Eye, EyeOff } from 'lucide-react';
 
-function App() {
-  const [currentShift, setCurrentShift] = useState<Shift | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [showLoginModal, setShowLoginModal] = useState(false);
-  const [loginForm, setLoginForm] = useState({ username: '', password: '', opening_cash: '' });
-  const [loginError, setLoginError] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+import { callSil, Operator } from './lib/access';
+import { LogIn, Store } from 'lucide-react';
 
-  useEffect(() => {
-    initializeShift();
-  }, []);
-
-  const initializeShift = async () => {
-    try {
-      const { data: activeShift } = await supabase
-        .from('shifts')
-        .select('*')
-        .eq('active', true)
-        .maybeSingle();
-
-      if (activeShift) {
-        setCurrentShift(activeShift);
-      } else {
-        setShowLoginModal(true);
-      }
-    } catch (error) {
-      console.error('Error initializing shift:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoginError('');
-
-    const { data: user } = await supabase
-      .from('users')
-      .select('*')
-      .eq('username', loginForm.username)
-      .eq('password', loginForm.password)
-      .eq('active', true)
-      .maybeSingle();
-
-    if (!user) {
-      setLoginError('Usuario o contraseña incorrectos');
-      return;
-    }
-
-    const { data: newShift, error } = await supabase
-      .from('shifts')
-      .insert([{
-        user_id: user.id,
-        user_name: user.full_name,
-        opening_cash: parseFloat(loginForm.opening_cash),
-        active: true
-      }])
-      .select()
-      .single();
-
-    if (error) {
-      setLoginError('Error al crear el turno');
-      console.error(error);
-      return;
-    }
-
-    setCurrentShift(newShift);
-    setShowLoginModal(false);
-    setLoginForm({ username: '', password: '', opening_cash: '' });
-  };
-
-  const handleCloseShift = async (closingCash: number) => {
-    if (!currentShift) return;
-
-    const { data: sales } = await supabase
-      .from('sales')
-      .select('total')
-      .eq('shift_id', currentShift.id);
-
-    const totalSales = sales?.reduce((sum, s) => sum + Number(s.total), 0) || 0;
-
-    const { data: expenses } = await supabase
-      .from('cash_transactions')
-      .select('amount')
-      .eq('shift_id', currentShift.id)
-      .eq('type', 'expense');
-
-    const totalExpenses = expenses?.reduce((sum, e) => sum + Number(e.amount), 0) || 0;
-
-    await supabase
-      .from('shifts')
-      .update({
-        end_date: new Date().toISOString(),
-        closing_cash: closingCash,
-        total_sales: totalSales,
-        total_expenses: totalExpenses,
-        active: false
-      })
-      .eq('id', currentShift.id);
-
-    setCurrentShift(null);
-    setShowLoginModal(true);
-  };
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-purple-500 mx-auto mb-4"></div>
-          <p className="text-white text-xl font-semibold">Cargando Sistema...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (showLoginModal) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 flex items-center justify-center p-4">
-        <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
-          <div className="bg-gradient-to-r from-purple-500 to-pink-600 p-8 text-center">
-            <div className="inline-flex items-center justify-center w-20 h-20 bg-white/20 backdrop-blur-sm rounded-2xl mb-4">
-              <Store className="text-white" size={40} />
-            </div>
-            <h2 className="text-3xl font-bold text-white mb-2">Iniciar Turno</h2>
-            <p className="text-purple-100">Ingresa tus credenciales para comenzar</p>
-          </div>
-
-          <form onSubmit={handleLogin} className="p-8 space-y-5">
-            {loginError && (
-              <div className="bg-red-50 border-2 border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm font-medium">
-                {loginError}
-              </div>
-            )}
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">Usuario *</label>
-              <input
-                type="text"
-                required
-                value={loginForm.username}
-                onChange={(e) => setLoginForm({ ...loginForm, username: e.target.value })}
-                className="w-full px-4 py-3 bg-slate-50 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
-                placeholder="Ingresa tu usuario"
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">Contraseña *</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={loginForm.password}
-                  onChange={(e) => setLoginForm({ ...loginForm, password: e.target.value })}
-                  className="w-full px-4 py-3 bg-slate-50 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all pr-12"
-                  placeholder="Ingresa tu contraseña"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-slate-700 mb-2">Efectivo Inicial *</label>
-              <div className="relative">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500 font-semibold">$</span>
-                <input
-                  type="number"
-                  required
-                  step="0.01"
-                  min="0"
-                  value={loginForm.opening_cash}
-                  onChange={(e) => setLoginForm({ ...loginForm, opening_cash: e.target.value })}
-                  className="w-full pl-8 pr-4 py-3 bg-slate-50 border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
-                  placeholder="0.00"
-                />
-              </div>
-              <p className="text-xs text-slate-500 mt-1">Monto en efectivo con el que inicias el turno</p>
-            </div>
-
-            <button
-              type="submit"
-              className="w-full bg-gradient-to-r from-purple-500 to-pink-600 hover:from-purple-600 hover:to-pink-700 text-white px-6 py-4 rounded-xl font-bold text-lg shadow-lg transition-all flex items-center justify-center gap-2"
-            >
-              <LogIn size={24} />
-              Iniciar Turno
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  return <Dashboard shift={currentShift} onCloseShift={handleCloseShift} />;
+export default function App() {
+ const [user,setUser]=useState<Operator|null>(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [opening,setOpening]=useState(''),[loading,setLoading]=useState(true);
+ const seq=useRef(0);
+ const refresh=async()=>{
+   const n=++seq.current;
+   try{
+    const current=sessionStorage.getItem('sil.session')?await callSil('sil_context'):null;
+    if(n!==seq.current)return;
+    if(!current)sessionStorage.removeItem('sil.session');
+    setUser(old=>JSON.stringify(old)===JSON.stringify(current)?old:current);
+    setError('');
+   }catch(e){if(n===seq.current)setError('No se pudo verificar la sesión. Revisá tu conexión.')}
+   finally{if(n===seq.current)setLoading(false)}
+ };
+ useEffect(()=>{
+   refresh();
+   const timer=setInterval(()=>{if(sessionStorage.getItem('sil.session'))refresh()},10000);
+   window.addEventListener('focus',refresh);
+   return ()=>{clearInterval(timer);window.removeEventListener('focus',refresh)};
+ },[]);
+ const logout=async()=>{
+   ++seq.current;
+   const pending=callSil('sil_logout').catch(()=>null);
+   sessionStorage.removeItem('sil.session');setUser(null);setOpening('');setError('');await pending;
+ };
+ const run=async(fn:()=>Promise<void>)=>{
+   if(busy)return;setBusy(true);setError('');
+   try{await fn()}catch(e){const msg=e instanceof Error?e.message:'No se pudo completar la operación';if(user)alert(msg);else setError(msg)}
+   finally{setBusy(false)}
+ };
+ const shiftAction=(action:string,amount:number)=>run(async()=>{
+   if(!Number.isFinite(amount)||amount<0)throw Error('Importe inválido');
+   await callSil('sil_shift',{action,amount,expected:user?.shift?.id??null});setOpening('');await refresh();
+ });
+ if(loading)return <div className="p-12 text-center">Verificando sesión…</div>;
+ if(!user)return <main className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+ <form className="bg-white rounded-2xl p-8 space-y-5 max-w-md w-full shadow-xl" onSubmit={e=>{
+   e.preventDefault();const data=new FormData(e.currentTarget);
+   run(async()=>{const token=await callSil('sil_login',{login:data.get('login'),pass:data.get('pass')});
+   if(!token)throw Error('Revisá usuario y contraseña. Si hubo muchos intentos, esperá cinco minutos.');
+   sessionStorage.setItem('sil.session',token);await refresh()});
+ }}>
+ <Store className="text-teal-600" size={36}/><h1 className="font-bold text-2xl">Villanueva Pádel · SIL</h1>
+ <p className="text-slate-600">Ingresá con tu usuario. El turno se comparte con la oficina.</p>
+ <label className="block">Usuario<input required name="login" autoComplete="username" className="block w-full border rounded-xl p-3 mt-1"/></label>
+ <label className="block">Contraseña<input required name="pass" type="password" autoComplete="current-password" className="block w-full border rounded-xl p-3 mt-1"/></label>
+ {error&&<p role="alert" className="text-red-700">{error}</p>}
+ <button disabled={busy} className="w-full bg-teal-700 rounded-xl p-3 text-white font-bold flex justify-center gap-2"><LogIn/>{busy?'Verificando…':'Ingresar'}</button></form></main>;
+ return <>
+ {error&&<p className="p-3 bg-amber-100">{error}</p>}
+ {!user.shift&&user.modules.includes('caja')&&<form className="bg-slate-800 text-white p-3 flex flex-wrap gap-3 items-center justify-center" onSubmit={e=>{e.preventDefault();shiftAction('open',Number(opening))}}>
+ <span>Sin turno abierto</span><input required type="number" min="0" step="0.01" placeholder="Efectivo inicial" value={opening} onChange={e=>setOpening(e.target.value)} className="p-2 rounded text-slate-900"/>
+ <button disabled={busy} className="bg-teal-700 px-4 py-2 rounded-lg">Abrir turno</button></form>}
+ <Dashboard key={user.id} operator={user} logout={logout} refresh={refresh} shift={user.shift} onCloseShift={value=>shiftAction('close',value)}/>
+ </>;
 }
-
-export default App;

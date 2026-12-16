@@ -14,9 +14,12 @@ import Reservas from './reservas/Reservas';
 import Profesores from './profesores/Profesores';
 import LiquidacionProfesores from './profesores/LiquidacionProfesores';
 
-type View = 'ventas' | 'stock' | 'caja' | 'reportes' | 'configuracion' | 'movimientos' | 'cuentacorriente' | 'compras' | 'socios' | 'reservas' | 'profesores' | 'liquidacion';
+import Clases from './Clases';
+import { Operator } from '../lib/access';
+type View = 'clases' | 'ventas' | 'stock' | 'caja' | 'reportes' | 'configuracion' | 'movimientos' | 'cuentacorriente' | 'compras' | 'socios' | 'reservas' | 'profesores' | 'liquidacion';
 
 interface DashboardProps {
+  operator:Operator; logout:()=>void; refresh:()=>void;
   shift: Shift | null;
   onCloseShift: (closingCash: number) => void;
 }
@@ -31,8 +34,10 @@ interface SalesStats {
   paletasMonth: number;
 }
 
-export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
-  const [currentView, setCurrentView] = useState<View>('ventas');
+export default function Dashboard({ shift:activeShift, onCloseShift,operator,logout,refresh }: DashboardProps) {
+  const shift=activeShift?{...activeShift,user_id:operator.id,user_name:operator.name}:null;
+  const statsAllowed=operator.modules.some(k=>['ventas','reportes'].includes(k));
+  const [currentView, setCurrentView] = useState<View>(()=>operator.modules[0] as View);
   const [businessName, setBusinessName] = useState('Kiosco Damian');
   const [currentTime, setCurrentTime] = useState('');
 
@@ -51,7 +56,7 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
   useEffect(() => {
     loadBusinessName();
     updateClock();
-    loadStats();
+    if(statsAllowed)loadStats();
     const interval = setInterval(updateClock, 1000);
     return () => clearInterval(interval);
   }, []);
@@ -167,6 +172,7 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
   const menuItems = [
     { id: 'ventas' as View, label: 'Ventas', icon: ShoppingCart, color: 'from-emerald-500 to-teal-600' },
     { id: 'reservas' as View, label: 'Reservas', icon: CalendarDays, color: 'from-sky-500 to-blue-600' },
+    { id:'clases' as View,label:'Clases',icon:GraduationCap,color:'from-teal-600 to-cyan-700' },
     { id: 'stock' as View, label: 'Inventario', icon: Package, color: 'from-blue-500 to-cyan-600' },
     { id: 'movimientos' as View, label: 'Movimientos', icon: Clock, color: 'from-teal-500 to-emerald-600' },
     { id: 'caja' as View, label: 'Caja', icon: Wallet, color: 'from-slate-600 to-slate-700' },
@@ -177,7 +183,7 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
     { id: 'liquidacion' as View, label: 'Liquidación', icon: Wallet, color: 'from-amber-500 to-orange-600' },
     { id: 'reportes' as View, label: 'Reportes', icon: BarChart3, color: 'from-orange-500 to-red-600' },
     { id: 'configuracion' as View, label: 'Configuración', icon: Settings, color: 'from-gray-500 to-slate-600' },
-  ];
+  ].filter(item=>operator.modules.includes(item.id));
 
   const currentItem = menuItems.find(item => item.id === currentView);
 
@@ -209,9 +215,10 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
                   {shift ? 'Turno Activo' : 'Sin turno activo'}
                 </p>
                 <p className="text-xs text-slate-500">
-                  {shift ? `Usuario: ${shift.user_name}` : 'Usuario: -'}
+                  {operator.name}{activeShift?.user_name && ' · Abrió: '+activeShift.user_name}
                 </p>
               </div>
+              <button onClick={logout} className="px-3 py-2 text-sm border rounded-xl text-slate-800">Cerrar sesión</button>
               <div
                 className={`w-3 h-3 rounded-full ${
                   shift ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
@@ -225,7 +232,7 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
       <div className="max-w-7xl mx-auto px-6 py-8">
 
         {/* Tarjetas de estadísticas de ventas */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        {statsAllowed&&<div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           <div className="bg-gradient-to-br from-amber-400 via-yellow-400 to-orange-400 rounded-xl shadow-lg p-2 text-white">
             <div className="flex items-center gap-2 mb-1">
               <div className="w-8 h-8 bg-white/20 rounded-lg flex items-center justify-center backdrop-blur-sm">
@@ -300,7 +307,7 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-12 gap-6">
+        }<div className="grid grid-cols-12 gap-6">
           <aside className="col-span-12 lg:col-span-2">
             <div className="bg-white rounded-2xl shadow-xl p-4 space-y-2">
               {menuItems.map((item) => {
@@ -340,10 +347,12 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
               </div>
 
               <div className="p-6">
+                {!currentItem ? <p>Sin acceso.</p> : !shift && ['ventas','caja','cuentacorriente','compras','reservas','movimientos','liquidacion'].includes(currentView) ? <p>La oficina debe abrir el turno para operar.</p> : <>
+                {currentView === 'clases' && <Clases operator={operator} refresh={refresh}/>}
                 {currentView === 'ventas' && <Ventas shift={shift} />}
                 {currentView === 'stock' && <Stock />}
                 {currentView === 'movimientos' && <Movimientos shift={shift} />}
-                {currentView === 'caja' && <Caja shift={shift} onCloseShift={onCloseShift} />}
+                {currentView === 'caja' && <Caja shift={activeShift} onCloseShift={onCloseShift} />}
                 {currentView === 'cuentacorriente' && <CuentaCorriente shift={shift} />}
                 {currentView === 'compras' && <Compras shift={shift} />}
                 {currentView === 'socios' && <Socios userName={shift?.user_name ?? ''} />}
@@ -351,7 +360,7 @@ export default function Dashboard({ shift, onCloseShift }: DashboardProps) {
                 {currentView === 'liquidacion' && <LiquidacionProfesores userName={shift?.user_name ?? ''} shiftId={shift?.id ?? null} />}
                 {currentView === 'reservas' && <Reservas shift={shift} />}
                 {currentView === 'reportes' && <Reportes />}
-                {currentView === 'configuracion' && <Configuracion />}
+                {currentView === 'configuracion' && operator.admin && <Configuracion />}</>
               </div>
             </div>
           </main>
