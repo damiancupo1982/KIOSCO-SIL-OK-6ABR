@@ -15,6 +15,17 @@ type ClassWithClient = ProfessorClass & {
   session: { titular_name: string | null } | null;
 };
 
+function canSettleWithCurrentFunction(c: ProfessorClass) {
+  const grossCents = Math.round(Number(c.gross_amount) * 100);
+  const collectedCents = Math.round(Number(c.collected_amount) * 100);
+  const rateBasisPoints = Math.round(Number(c.commission_rate) * 100);
+  const expectedCents = Math.round(grossCents * rateBasisPoints / 10000);
+
+  return c.collection_status === 'pagada'
+    && grossCents === collectedCents
+    && Math.round(Number(c.commission_amount) * 100) === expectedCents;
+}
+
 type Tab = 'liquidacion' | 'historial';
 
 function fmtPesos(n: number): string {
@@ -146,9 +157,11 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
   const pendienteClasses = useMemo(() => classes.filter((c) => c.settlement_status === 'pendiente'), [classes]);
   const liquidadaClasses = useMemo(() => classes.filter((c) => c.settlement_status === 'liquidada'), [classes]);
 
+  const eligibleClasses = useMemo(() => pendienteClasses.filter(canSettleWithCurrentFunction), [pendienteClasses]);
+
   const selectedClasses = useMemo(
-    () => pendienteClasses.filter((c) => selectedIds.has(c.id)),
-    [pendienteClasses, selectedIds]
+    () => eligibleClasses.filter((c) => selectedIds.has(c.id)),
+    [eligibleClasses, selectedIds]
   );
 
   const summary = useMemo(() => {
@@ -182,10 +195,10 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
   };
 
   const toggleAll = () => {
-    if (selectedIds.size === pendienteClasses.length) {
+    if (selectedIds.size === eligibleClasses.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(pendienteClasses.map((c) => c.id)));
+      setSelectedIds(new Set(eligibleClasses.map((c) => c.id)));
     }
   };
 
@@ -198,6 +211,9 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
 
   const handleGenerate = async () => {
     if (selectedClasses.length === 0) return alert('Seleccioná al menos una clase.');
+    if (selectedClasses.some((c) => getRate(c) !== Number(c.commission_rate))) {
+      return alert('Guardá el porcentaje con Editar clase antes de generar la liquidación.');
+    }
     const professorIds = new Set(selectedClasses.map((c) => c.professor_id));
     if (professorIds.size !== 1) return alert('Todas las clases seleccionadas deben ser del mismo profesor.');
 
@@ -215,6 +231,10 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
     setGenerating(false);
     if (rpcError) {
       console.error('Error generando liquidación:', rpcError);
+      if (rpcError.message.includes('class_not_available')) {
+        await loadClasses();
+        return alert('Alguna clase cambió de estado. Revisá la lista actualizada y volvé a seleccionar.');
+      }
       return alert('No se pudo generar la liquidación: ' + rpcError.message);
     }
     alert('Liquidación generada con éxito.');
@@ -443,17 +463,22 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
             <div className="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
               <div className="bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-3 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <button onClick={toggleAll} className="flex items-center gap-2 text-sm font-bold">
-                    {selectedIds.size === pendienteClasses.length ? <CheckCircle2 size={18} /> : <div className="w-5 h-5 border-2 border-white rounded" />}
-                    {selectedIds.size === pendienteClasses.length ? 'Quitar selección' : 'Seleccionar todas'}
+                  <button onClick={toggleAll} disabled={eligibleClasses.length === 0} className="flex items-center gap-2 text-sm font-bold">
+                    {selectedIds.size === eligibleClasses.length ? <CheckCircle2 size={18} /> : <div className="w-5 h-5 border-2 border-white rounded" />}
+                    {selectedIds.size === eligibleClasses.length ? 'Quitar selección' : 'Seleccionar habilitadas'}
                   </button>
-                  <span className="text-sm text-white/80">({pendienteClasses.length} pendientes)</span>
+                  <span className="text-sm text-white/80">({eligibleClasses.length} habilitadas de {pendienteClasses.length} pendientes)</span>
                 </div>
                 {selectedClasses.length > 0 && (
                   <span className="text-sm font-bold">{selectedClasses.length} seleccionadas · {fmtPesos(summary.totalCommission)}</span>
                 )}
               </div>
 
+              {eligibleClasses.length < pendienteClasses.length && (
+                <p className="bg-amber-50 px-5 py-3 text-sm text-amber-900">
+                  Las clases sin cobro completo o con una diferencia de comisión quedan pendientes hasta habilitar el cálculo sobre lo facturado.
+                </p>
+              )}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 border-b border-slate-200">
@@ -477,7 +502,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                       return (
                         <tr key={c.id} className={isSelected ? 'bg-sky-50' : 'hover:bg-slate-50'}>
                           <td className="px-3 py-2.5">
-                            <button onClick={() => toggleSelect(c.id)} className="flex items-center justify-center">
+                            <button onClick={() => toggleSelect(c.id)} disabled={!canSettleWithCurrentFunction(c)} title={canSettleWithCurrentFunction(c) ? undefined : "Pendiente de habilitación"} className="flex items-center justify-center disabled:opacity-35">
                               {isSelected ? <CheckCircle2 size={18} className="text-sky-600" /> : <div className="w-5 h-5 border-2 border-slate-300 rounded hover:border-sky-400" />}
                             </button>
                           </td>
