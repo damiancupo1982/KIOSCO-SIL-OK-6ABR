@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { supabase, Professor, ProfessorClass, ProfessorSettlement, ProfessorSettlementPayment } from '../../lib/supabase';
 import {
   GraduationCap, DollarSign, Percent, CheckCircle2, Loader2,
@@ -14,6 +14,12 @@ type ClassWithClient = ProfessorClass & {
   sale: { customer_name: string | null } | null;
   session: { titular_name: string | null } | null;
 };
+
+function billedCommission(c: ProfessorClass, rate = Number(c.commission_rate)) {
+  const grossCents = Math.round(Number(c.gross_amount) * 100);
+  const rateBasisPoints = Math.round(rate * 100);
+  return Math.round(grossCents * rateBasisPoints / 10000) / 100;
+}
 
 type Tab = 'liquidacion' | 'historial';
 
@@ -39,6 +45,8 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
   const [classes, setClasses] = useState<ClassWithClient[]>([]);
   const [settlements, setSettlements] = useState<(ProfessorSettlement & { payments: ProfessorSettlementPayment[]; item_count: number })[]>([]);
   const [loading, setLoading] = useState(false);
+  const [classLoadError, setClassLoadError] = useState('');
+  const classRequest = useRef(0);
 
   // Filters
   const [fromDate, setFromDate] = useState(firstOfMonthISO());
@@ -91,6 +99,8 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
   };
 
   const loadClasses = async () => {
+    const request = ++classRequest.current;
+    setClassLoadError('');
     setLoading(true);
     setSelectedIds(new Set());
     setRateOverrides({});
@@ -105,7 +115,9 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
       if (statusFilter === 'pendiente') query = query.eq('settlement_status', 'pendiente');
       if (statusFilter === 'liquidada') query = query.eq('settlement_status', 'liquidada');
     }
-    const { data } = await query;
+    const { data, error } = await query;
+    if (request !== classRequest.current) return;
+    if (error) setClassLoadError('No se pudieron cargar las clases. Volvé a intentar.');
     setClasses((data || []) as ClassWithClient[]);
     setLoading(false);
   };
@@ -143,7 +155,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
     setLoading(false);
   };
 
-  const pendienteClasses = useMemo(() => classes.filter((c) => c.settlement_status === 'pendiente'), [classes]);
+  const pendienteClasses = useMemo(() => classes.filter((c) => c.settlement_status === 'pendiente' && c.collection_status !== 'anulada'), [classes]);
   const liquidadaClasses = useMemo(() => classes.filter((c) => c.settlement_status === 'liquidada'), [classes]);
 
   const selectedClasses = useMemo(
@@ -156,7 +168,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
     const totalCollected = selectedClasses.reduce((s, c) => s + Number(c.collected_amount), 0);
     const totalCommission = selectedClasses.reduce((s, c) => {
       const rate = rateOverrides[c.id] ?? Number(c.commission_rate);
-      return s + (Number(c.collected_amount) * rate / 100);
+      return s + billedCommission(c, rate);
     }, 0);
     return { totalGross, totalCollected, totalCommission };
   }, [selectedClasses, rateOverrides]);
@@ -164,8 +176,8 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
   // Dashboard summary cards
   const dashboard = useMemo(() => {
     const allBilled = classes.reduce((s, c) => s + Number(c.gross_amount), 0);
-    const allCommission = classes.reduce((s, c) => s + Number(c.commission_amount), 0);
-    const unliquidated = classes.filter((c) => c.settlement_status === 'pendiente').reduce((s, c) => s + Number(c.commission_amount), 0);
+    const allCommission = classes.reduce((s, c) => s + (c.settlement_status === 'pendiente' ? billedCommission(c) : Number(c.commission_amount)), 0);
+    const unliquidated = classes.filter((c) => c.settlement_status === 'pendiente').reduce((s, c) => s + billedCommission(c), 0);
     const pendingPayments = settlements
       .filter((s) => s.status !== 'pagada')
       .reduce((sum, s) => sum + (Number(s.total_commission) - Number(s.total_paid)), 0);
@@ -190,7 +202,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
   };
 
   const getRate = (c: ProfessorClass) => rateOverrides[c.id] ?? Number(c.commission_rate);
-  const getCommissionAmount = (c: ProfessorClass) => Number(c.collected_amount) * getRate(c) / 100;
+  const getCommissionAmount = (c: ProfessorClass) => c.settlement_status === 'liquidada' ? Number(c.commission_amount) : billedCommission(c, getRate(c));
 
   const setRate = (id: string, rate: number) => {
     setRateOverrides((prev) => ({ ...prev, [id]: rate }));
@@ -204,12 +216,17 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
     const professorId = selectedClasses[0].professor_id;
     const classIds = selectedClasses.map((c) => c.id);
 
+    if (selectedClasses.some((c) => !Number.isFinite(getRate(c)) || getRate(c) < 0 || getRate(c) > 100)) {
+      return alert('La comisión debe estar entre 0 y 100%.');
+    }
+
     setGenerating(true);
     const { error: rpcError } = await supabase.rpc('generate_professor_settlement', {
       p_professor_id: professorId,
       p_period_from: fromDate,
       p_period_to: toDate,
       p_class_ids: classIds,
+      p_rates: Object.fromEntries(selectedClasses.map((c) => [c.id, getRate(c)])),
       p_user: userName,
     });
     setGenerating(false);
@@ -439,15 +456,15 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
       {/* LIQUIDACION TAB */}
       {tab === 'liquidacion' && !loading && (
         <>
-          {pendienteClasses.length > 0 && (
+          {classes.length > 0 && (
             <div className="bg-white rounded-2xl shadow-md border border-slate-200 overflow-hidden">
               <div className="bg-gradient-to-r from-sky-500 to-blue-600 px-5 py-3 text-white flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <button onClick={toggleAll} className="flex items-center gap-2 text-sm font-bold">
+                  {pendienteClasses.length > 0 && <button onClick={toggleAll} className="flex items-center gap-2 text-sm font-bold">
                     {selectedIds.size === pendienteClasses.length ? <CheckCircle2 size={18} /> : <div className="w-5 h-5 border-2 border-white rounded" />}
                     {selectedIds.size === pendienteClasses.length ? 'Quitar selección' : 'Seleccionar todas'}
-                  </button>
-                  <span className="text-sm text-white/80">({pendienteClasses.length} pendientes)</span>
+                  </button>}
+                  <span className="text-sm text-white/80">{pendienteClasses.length} pendientes · {liquidadaClasses.length} liquidadas</span>
                 </div>
                 {selectedClasses.length > 0 && (
                   <span className="text-sm font-bold">{selectedClasses.length} seleccionadas · {fmtPesos(summary.totalCommission)}</span>
@@ -472,14 +489,15 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {pendienteClasses.map((c) => {
+                    {classes.map((c) => {
+                      const pending = c.settlement_status === 'pendiente' && c.collection_status !== 'anulada';
                       const isSelected = selectedIds.has(c.id);
                       return (
                         <tr key={c.id} className={isSelected ? 'bg-sky-50' : 'hover:bg-slate-50'}>
                           <td className="px-3 py-2.5">
-                            <button onClick={() => toggleSelect(c.id)} className="flex items-center justify-center">
+                            {pending && <button onClick={() => toggleSelect(c.id)} className="flex items-center justify-center">
                               {isSelected ? <CheckCircle2 size={18} className="text-sky-600" /> : <div className="w-5 h-5 border-2 border-slate-300 rounded hover:border-sky-400" />}
-                            </button>
+                            </button>}
                           </td>
                           <td className="px-3 py-2.5 text-slate-700 whitespace-nowrap">{c.class_date}{c.class_time ? ` ${c.class_time}` : ''}</td>
                           <td className="px-3 py-2.5 font-semibold text-slate-800">{c.professor_name}</td>
@@ -496,6 +514,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                               min="0"
                               max="100"
                               value={getRate(c)}
+                              disabled={!pending}
                               onChange={(e) => setRate(c.id, parseFloat(e.target.value) || 0)}
                               className="w-16 px-2 py-1 text-sm border-2 border-slate-200 rounded-lg text-right focus:ring-2 focus:ring-sky-500"
                             />
@@ -503,7 +522,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                           <td className="px-3 py-2.5 text-right font-bold text-slate-800">${fmtPesos(getCommissionAmount(c))}</td>
                           <td className="px-3 py-2.5 text-center">{collectionBadge(c.collection_status)}</td>
                           <td className="px-3 py-2.5">
-                            <div className="flex items-center justify-center gap-1">
+                            {pending ? <div className="flex items-center justify-center gap-1">
                               <button
                                 onClick={() => openEditClass(c)}
                                 className="p-2 rounded-lg text-sky-600 hover:bg-sky-50 transition-colors"
@@ -518,7 +537,7 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
                               >
                                 <Trash2 size={16} />
                               </button>
-                            </div>
+                            </div> : <span className="text-xs text-slate-500">{c.settlement_status === 'liquidada' ? 'Liquidada' : 'Anulada'}</span>}
                           </td>
                         </tr>
                       );
@@ -557,10 +576,10 @@ export default function LiquidacionProfesores({ userName, shiftId }: { userName:
             </div>
           )}
 
-          {pendienteClasses.length === 0 && liquidadaClasses.length === 0 && (
+          {classes.length === 0 && (
             <div className="text-center py-12">
               <GraduationCap className="mx-auto text-slate-400 mb-4" size={48} />
-              <p className="text-slate-500">No hay clases en el período seleccionado.</p>
+              <p className="text-slate-500">{classLoadError || 'No hay clases para los filtros seleccionados.'}</p>
             </div>
           )}
         </>
