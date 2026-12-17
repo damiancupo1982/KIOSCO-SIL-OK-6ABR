@@ -19,6 +19,7 @@ import { Operator } from '../lib/access';
 type View = 'clases' | 'ventas' | 'stock' | 'caja' | 'reportes' | 'configuracion' | 'movimientos' | 'cuentacorriente' | 'compras' | 'socios' | 'reservas' | 'profesores' | 'liquidacion';
 
 interface DashboardProps {
+  elevated:boolean; enter:()=>void; leaveOwner:()=>void;
   operator:Operator; logout:()=>void; refresh:()=>void;
   shift: Shift | null;
   onCloseShift: (closingCash: number) => void;
@@ -34,7 +35,7 @@ interface SalesStats {
   paletasMonth: number;
 }
 
-export default function Dashboard({ shift:activeShift, onCloseShift,operator,logout,refresh }: DashboardProps) {
+export default function Dashboard({ shift:activeShift, onCloseShift,operator,logout,refresh,elevated,enter,leaveOwner }: DashboardProps) {
   const shift=activeShift?{...activeShift,user_id:operator.id,user_name:operator.name}:null;
   const statsAllowed=operator.modules.some(k=>['ventas','reportes'].includes(k));
   const [currentView, setCurrentView] = useState<View>(()=>operator.modules[0] as View);
@@ -191,8 +192,8 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
       <header className="bg-white shadow-lg border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-4">
               <div className="bg-gradient-to-br from-emerald-500 to-teal-600 p-3 rounded-xl shadow-lg">
                 <Store className="text-white" size={28} />
               </div>
@@ -203,7 +204,7 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
                 <p className="text-sm text-slate-600">ACTUALIZADO 15OCT2026</p>
               </div>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <div className="text-right">
                 <div className="flex items-center gap-2 justify-end">
                   <Clock size={16} className="text-slate-600" />
@@ -218,7 +219,10 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
                   {operator.name}{activeShift?.user_name && ' · Abrió: '+activeShift.user_name}
                 </p>
               </div>
-              <button onClick={logout} className="px-3 py-2 text-sm border rounded-xl text-slate-800">Cerrar sesión</button>
+              {elevated?<div className="text-right"><p className="text-xs font-semibold text-teal-800">Superadministrador</p>
+              <button onClick={leaveOwner} className="text-sm font-semibold text-teal-800 hover:underline">Salir del modo superadministrador</button></div>:<>
+              <button onClick={enter} className="text-sm px-3 py-2 rounded-lg border border-teal-200 text-teal-800 hover:bg-teal-50">Superadministrador</button>
+              <button onClick={logout} className="px-3 py-2 text-sm border rounded-xl text-slate-800">Cerrar sesión</button></>}
               <div
                 className={`w-3 h-3 rounded-full ${
                   shift ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'

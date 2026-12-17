@@ -3,10 +3,14 @@ import { createClient } from '@supabase/supabase-js';
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
+let ownerToken:string|null=null;
+export function setOwnerSession(token:string|null){ownerToken=token}
+export function hasOwnerSession(){return !!ownerToken}
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
  global:{fetch: (url,init)=>{
    const headers=new Headers(init?.headers);
-   const token=sessionStorage.getItem('sil.session');
+   const token=ownerToken||sessionStorage.getItem('sil.session');
    if(token)headers.set('x-client-info','sil/'+token);
    return fetch(url,{...init,headers});
  }}
