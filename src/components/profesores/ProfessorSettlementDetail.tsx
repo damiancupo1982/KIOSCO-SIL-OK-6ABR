@@ -32,6 +32,35 @@ const customer = (lesson: SettlementItem['lesson']) =>
   lesson?.sale?.customer_name?.trim() || lesson?.session?.titular_name?.trim() || 'Sin cliente registrado';
 const statuses: Record<string, string> = { pagada: 'Cobrada', pendiente: 'Pendiente', anulada: 'Anulada' };
 
+function settlementCsv(settlement: HistorySettlement, items: SettlementItem[]) {
+  const number = (value?: number | null) => value == null ? '' : Number(value).toFixed(2).replace('.', ',');
+  const cell = (value: unknown) => {
+    const text = String(value ?? '');
+    const safe = /^[\s\uFEFF]*[=+@-]/.test(text) && !/^-?\d+(,\d+)?$/.test(text) ? "'" + text : text;
+    return '"' + safe.replace(/"/g, '""') + '"';
+  };
+  const prefix = [settlement.settlement_number, date(settlement.period_from), date(settlement.period_to)];
+  const rows = [
+    ['Liquidación', 'Desde', 'Hasta', 'Tipo', 'Fecha', 'Hora', 'Profesor', 'Cliente', 'Producto', 'Cantidad', 'Venta', 'Cancha', 'Facturado', 'Cobrado', 'Cobro', 'Base liquidada', 'Comisión %', 'Monto comisión', 'Método de pago', 'Pago al profesor', 'Notas', 'Total base', 'Total comisión', 'Total pagado', 'Saldo'],
+    ...items.map(({ lesson, gross_amount, commission_rate, commission_amount }) => [
+      ...prefix, 'Clase', lesson ? date(lesson.class_date) : '', lesson?.class_time?.slice(0, 5),
+      lesson?.professor_name ?? settlement.professor_name, customer(lesson), lesson?.product_name ?? 'Ficha no disponible',
+      lesson?.quantity, lesson?.sale_number, lesson?.court, number(lesson?.gross_amount), number(lesson?.collected_amount),
+      lesson ? statuses[lesson.collection_status] ?? lesson.collection_status : '',
+      number(gross_amount), String(commission_rate).replace('.', ','), number(commission_amount),
+    ]),
+    ...settlement.payments.map(payment => [
+      ...prefix, 'Pago', date(payment.payment_date), '', settlement.professor_name, ...Array(11).fill(''),
+      payment.payment_method, number(payment.amount), payment.notes,
+    ]),
+    [...prefix, 'Resumen', '', '', settlement.professor_name, ...Array(14).fill(''),
+      number(settlement.total_gross), number(settlement.total_commission), number(settlement.total_paid),
+      number(Number(settlement.total_commission) - Number(settlement.total_paid))],
+  ];
+  const csv = rows.map(row => rows[0].map((_, i) => cell(row[i])).join(';')).join('\r\n');
+  return new File(['\uFEFF', csv, '\r\n'], 'liquidacion-profesor-' + settlement.settlement_number + '.csv', { type: 'text/csv;charset=utf-8' });
+}
+
 function download(file: File) {
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
@@ -159,6 +188,7 @@ export default function ProfessorSettlementDetail({ settlement }: { settlement: 
         <div className="flex flex-wrap gap-2 text-sm font-semibold text-slate-700">
           <button type="button" onClick={print} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50"><Printer size={16} /> Imprimir</button>
           <button type="button" onClick={() => download(createSettlementPdf(report, filename))} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50"><Download size={16} /> Descargar PDF</button>
+          <button type="button" onClick={() => download(settlementCsv(settlement, items))} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50"><Download size={16} /> Exportar CSV</button>
           <button type="button" onClick={() => void share()} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 hover:bg-slate-50"><Share2 size={16} /> Compartir</button>
         </div>
       </div>
