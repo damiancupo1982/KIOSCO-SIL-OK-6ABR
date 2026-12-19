@@ -1,3 +1,4 @@
+import ClassCheckout from './ClassCheckout';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock, GraduationCap, Loader2, Lock, Minus, Plus, Search, Trash2, UserPlus, Users, UserX } from 'lucide-react';
 import { supabase, CourtSession, CourtSessionItem, Product, Professor, SaleItem, Shift } from '../../lib/supabase';
@@ -65,7 +66,9 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
 
   const isOpen = session?.status === 'abierta';
   const isLate = !!session?.is_late_entry;
-  const total = items.reduce((s, i) => s + Number(i.price) * i.quantity, 0);
+  const lessons = items.filter(i => products.some(p => p.id === i.product_id && p.requires_professor));
+  const splitClass = lessons.length > 0 || session?.event_type === 'clase';
+  const total = items.reduce((s, i) => s + Number(i.price) * (isOpen && lessons.includes(i) ? session?.players.length || 1 : i.quantity), 0);
   const guestItem = items.find((i) => i.kind === 'invitado');
   const productItems = items.filter((i) => i.kind !== 'invitado');
 
@@ -121,6 +124,10 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
 
   const addProduct = (product: Product) =>
     withBusy(async () => {
+      if (product.requires_professor && lessons.length) {
+        alert('La clase ya se cobra por cada jugador. Para cambiar de tarifa, quitá primero la clase actual.');
+        return;
+      }
       const fresh = await supabase.from('products').select('stock, price').eq('id', product.id).maybeSingle();
       const stock = fresh.data?.stock ?? product.stock;
       const price = Number(fresh.data?.price ?? product.price);
@@ -185,11 +192,15 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
   const handleCloseTurno = () =>
     withBusy(async () => {
       if (!session) return;
-      await loadItems();
-      const { data: latest } = await supabase
+      await Promise.all([loadSession(),loadProducts(),loadItems()]);
+      const { data: latest, error: latestError } = await supabase
         .from('court_session_items')
         .select('price, quantity')
         .eq('session_id', sessionId);
+      if (latestError) { alert('No se pudieron verificar los consumos. Volvé a intentar.'); return; }
+      if (items.some(i=>i.product_id && !products.some(p=>p.id===i.product_id))) { alert('Revisá los productos de la cancha antes de cobrar.'); return; }
+      if (splitClass && !lessons.length) { alert('Agregá el producto de clase que corresponde a los jugadores.'); return; }
+      if (lessons.some(item => Number(item.price) <= 0)) { alert('Ingresá el precio de la clase por persona.'); return; }
       const latestTotal = (latest || []).reduce((s, i) => s + Number(i.price) * i.quantity, 0);
       if (latestTotal > 0) {
         if (!shift) {
@@ -381,7 +392,7 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
               <div key={item.id} className="rounded-xl border border-slate-200 p-3">
                 <div className="flex justify-between gap-2 text-sm">
                   <span className="font-semibold text-slate-800">
-                    {item.product_name} x{item.quantity}
+                    {item.product_name} {isOpen && lessons.includes(item) ? '· Precio por jugador × ' + session.players.length : '×' + item.quantity}
                   </span>
                   {products.find((product) => product.id === (item.product_id ?? ''))?.requires_professor ? (
                     <div className="flex items-center gap-1.5">
@@ -422,7 +433,7 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
                 )}
                 {isOpen && (
                   <div className="flex items-center justify-between mt-2">
-                    <div className="flex items-center gap-2">
+                    {lessons.includes(item) ? <span className="text-sm font-semibold text-teal-700">{session.players.length} × {money(Number(item.price))} = {money(Number(item.price) * session.players.length)}</span> : <div className="flex items-center gap-2">
                       <button
                         onClick={() => changeQty(item, item.quantity - 1)}
                         disabled={busy}
@@ -438,7 +449,7 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
                       >
                         <Plus size={14} />
                       </button>
-                    </div>
+                    </div>}
                     <button
                       onClick={() => changeQty(item, 0)}
                       disabled={busy}
@@ -502,7 +513,18 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
         />
       )}
 
-      {showCheckout && shift && (
+      {showCheckout && shift && isOpen && splitClass && (
+        <ClassCheckout session={session} items={items} lessons={lessons} shift={shift}
+          professors={professors} initialProfessor={professorSelections[lessons[0]?.product_id ?? '']?.id || session.professor_id || ''}
+          onClose={() => {setShowCheckout(false); loadSession(); loadItems();}}
+          onPaid={numbers => {
+            setShowCheckout(false);
+            alert('Cancha cerrada. Comprobantes individuales: ' + numbers);
+            onClosed();
+          }}
+        />
+      )}
+      {showCheckout && shift && isOpen && !splitClass && (
         <CloseTurnoModal
           session={session}
           items={saleItems}

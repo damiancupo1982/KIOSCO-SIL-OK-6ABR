@@ -5,6 +5,11 @@ import { PAYMENT_LABELS, PaymentMethod } from '../../lib/processSale';
 import { EVENT_META, addDaysISO, eventSummary, formatClock, formatDateTime, formatDuration, formatTime, money, todayISO } from './reservasUtils';
 
 interface SaleRef {
+  class_session_id: string | null;
+  customer_name: string | null;
+  customer_lot: string | null;
+  total: number;
+  items: { product_name: string; quantity: number }[];
   id: string;
   sale_number: string;
   payments: { method: PaymentMethod; amount: number }[] | null;
@@ -77,7 +82,8 @@ export default function TurnosHistory({ refreshKey }: { refreshKey: number }) {
           ? supabase.from('court_session_items').select('*').in('session_id', sessionIds)
           : Promise.resolve({ data: [] }),
         saleIds.length
-          ? supabase.from('sales').select('id, sale_number, payments, payment_method').in('id', saleIds)
+          ? supabase.from('sales').select('id, sale_number, payments, payment_method, class_session_id, customer_name, customer_lot, total, items')
+            .or('id.in.(' + saleIds.join(',') + '),class_session_id.in.(' + sessionIds.join(',') + ')')
           : Promise.resolve({ data: [] }),
       ]);
 
@@ -113,6 +119,8 @@ export default function TurnosHistory({ refreshKey }: { refreshKey: number }) {
   }, [from, to, refreshKey]);
 
   const paymentText = (s: CourtSession) => {
+    const individual = sales.filter(x => x.class_session_id === s.id);
+    if (individual.length) return [...new Set(individual.map(x => PAYMENT_LABELS[x.payment_method]))].join(' + ');
     const sale = sales.find((x) => x.id === s.sale_id);
     if (!sale) return s.status === 'cerrada' ? 'Sin cobro ($0)' : '-';
     const list = sale.payments?.length ? sale.payments : [{ method: sale.payment_method, amount: Number(s.total) }];
@@ -236,7 +244,12 @@ export default function TurnosHistory({ refreshKey }: { refreshKey: number }) {
                               </div>
                               <div className="space-y-1">
                                 <p className="text-xs font-bold uppercase text-slate-500 mb-2">Cobro</p>
-                                <p>Venta: <span className="font-semibold">{sale?.sale_number ?? '-'}</span></p>
+                                {sale?.class_session_id ? sales.filter(x => x.class_session_id === s.id).sort((a,b)=>a.sale_number.localeCompare(b.sale_number)).map(x => (
+                                  <div key={x.id} className="border-b pb-2">
+                                    <strong>{x.customer_name} {x.customer_lot && '· Lote ' + x.customer_lot}</strong>
+                                    <p>{x.items.map(i => i.product_name + ' ×' + i.quantity).join(' + ')}</p>
+                                    <p>{PAYMENT_LABELS[x.payment_method]} · {money(Number(x.total))} · {x.sale_number}</p>
+                                  </div>)) : <p>Venta: <span className="font-semibold">{sale?.sale_number ?? '-'}</span></p>}
                                 <p>Abrió: {s.opened_by || '-'}</p>
                                 <p>Cerró: {s.closed_by || '-'}</p>
                               </div>
