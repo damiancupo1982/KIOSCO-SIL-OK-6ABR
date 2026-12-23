@@ -351,12 +351,12 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
               </div>
 
               <div className="p-6">
-                {!currentItem ? <p>Sin acceso.</p> : !shift && ['ventas','caja','cuentacorriente','compras','reservas','movimientos','liquidacion'].includes(currentView) ? <p>La oficina debe abrir el turno para operar.</p> : <>
+                {!currentItem ? <p>Sin acceso.</p> : !shift && !(elevated && currentView === 'caja') && ['ventas','caja','cuentacorriente','compras','reservas','movimientos','liquidacion'].includes(currentView) ? <p>La oficina debe abrir el turno para operar.</p> : <>
                 {currentView === 'clases' && <Clases operator={operator} refresh={refresh}/>}
                 {currentView === 'ventas' && <Ventas shift={shift} />}
                 {currentView === 'stock' && <Stock />}
                 {currentView === 'movimientos' && <Movimientos shift={shift} />}
-                {currentView === 'caja' && <Caja shift={activeShift} onCloseShift={onCloseShift} />}
+                {currentView === 'caja' && <Caja elevated={elevated} shift={activeShift} onCloseShift={onCloseShift} />}
                 {currentView === 'cuentacorriente' && <CuentaCorriente shift={shift} />}
                 {currentView === 'compras' && <Compras shift={shift} />}
                 {currentView === 'socios' && <Socios userName={shift?.user_name ?? ''} />}
