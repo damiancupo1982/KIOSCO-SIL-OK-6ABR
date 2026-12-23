@@ -1,10 +1,12 @@
 import { useState, useEffect, useMemo } from 'react';
 import { supabase, Shift, CashTransaction, Sale } from '../lib/supabase';
 import { Wallet, Plus, DollarSign, TrendingUp, TrendingDown, LogOut, Clock, Calendar, Download, X, Filter, Table, Share2, Printer, Eraser } from 'lucide-react';
+import CashCorrection from './CashCorrection';
 import ZeroBalanceModal from './ZeroBalanceModal';
 import { MethodBalances, fetchAllRows, fetchMethodBalances } from '../lib/cashBalances';
 
 interface CajaProps {
+  elevated: boolean;
   shift: Shift | null;
   onCloseShift: (closingCash: number) => void;
 }
@@ -14,7 +16,7 @@ const MOVEMENT_CATEGORIES = ['alivio', 'alivios', 'cierre', 'cierre caja', 'cier
 const isMovementCategory = (category: string | null) =>
   MOVEMENT_CATEGORIES.some(mc => (category || '').trim().toLowerCase().includes(mc));
 
-export default function Caja({ shift, onCloseShift }: CajaProps) {
+export default function Caja({ shift, elevated, onCloseShift }: CajaProps) {
   const [transactions, setTransactions] = useState<CashTransaction[]>([]);
   const [showModal, setShowModal] = useState(false);
   const [showCloseModal, setShowCloseModal] = useState(false);
@@ -41,12 +43,12 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
   });
 
   useEffect(() => {
-    if (shift) {
+    if (shift || elevated) {
       loadTransactions();
       const timer=setInterval(()=>{ if(!document.hidden){loadTransactions();loadMethodBalances();} },15000);
       return ()=>clearInterval(timer);
     }
-  }, [shift, dateFilter, customDateFrom, customDateTo]);
+  }, [shift, elevated, dateFilter, customDateFrom, customDateTo]);
 
   useEffect(() => {
     loadMonthlyMovements();
@@ -83,7 +85,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
   };
 
   const loadTransactions = async () => {
-    if (!shift) return;
+    if (!shift && !elevated) return;
 
     let query = supabase
       .from('cash_transactions')
@@ -91,7 +93,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
       .order('created_at', { ascending: false });
 
     const ARG_OFFSET = 3;
-    if (dateFilter === 'shift') {
+    if (dateFilter === 'shift' && shift) {
       query = query.eq('shift_id', shift.id);
     } else if (dateFilter === 'today') {
       const now = new Date();
@@ -166,9 +168,9 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
     setSaleDetails(null);
 
     if (transaction.category.toLowerCase() === 'venta' && transaction.description) {
-      const saleNumberMatch = transaction.description.match(/V-\d+/);
+      const saleNumberMatch = transaction.description.match(/^Venta\s+(\S+)/);
       if (saleNumberMatch) {
-        await loadSaleDetails(saleNumberMatch[0]);
+        await loadSaleDetails(saleNumberMatch[1]);
       }
     }
 
@@ -243,7 +245,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
 
   // Totales generales
   const totalIncome = transactions
-    .filter(t => t.type === 'income')
+    .filter(t => t.type === 'income' && t.payment_method !== 'cuenta_corriente')
     .reduce((sum, t) => sum + Number(t.amount), 0);
   const totalExpense = transactions
     .filter(t => t.type === 'expense' && !isMovementCategory(t.category))
@@ -254,7 +256,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
   const balance = totalIncome - totalExpense - totalMovements;
 
   const openingCash = Number(shift?.opening_cash || 0);
-  const expectedCash = openingCash + balance;
+
 
   const expenseTransactions = useMemo(() => {
     return transactions.filter(t => t.type === 'expense' && !isMovementCategory(t.category));
@@ -286,6 +288,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
   const cashInBox = openingCash + incomeCash - expenseCash;
 
   // Transferencias, QR y expensas: saldo histórico completo, no el del filtro de fechas
+  const expectedCash = cashInBox;
   const transferInBox = methodBalances.transferencia;
   const qrInBox = methodBalances.qr;
   const expensasInBox = methodBalances.expensas;
@@ -339,7 +342,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
         if (method === 'efectivo') prev.ingresoEfectivo += amount;
         else if (method === 'transferencia') prev.ingresoTransferencia += amount;
         else if (method === 'qr') prev.ingresoQr += amount;
-        prev.totalDiario += amount;
+        if (method !== 'cuenta_corriente') prev.totalDiario += amount;
       } else {
         if (method === 'efectivo') prev.egresoEfectivo += amount;
         else if (method === 'transferencia') prev.egresoTransferencia += amount;
@@ -494,7 +497,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
     w.print();
   };
 
-  if (!shift) {
+  if (!shift && !elevated) {
     return (
       <div className="text-center py-12">
         <Wallet className="mx-auto text-slate-400 mb-4" size={64} />
@@ -507,6 +510,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
   return (
     <div className="space-y-6">
       {/* Header turno activo */}
+      {shift ? (
       <div className="bg-gradient-to-r from-slate-700 to-slate-900 rounded-xl p-6 text-white shadow-xl">
         <div className="flex items-center justify-between">
           <div className="space-y-2">
@@ -539,6 +543,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
         </div>
       </div>
 
+       ) : <h3 className="text-xl font-bold">Caja · Historial de cobros</h3>}
       {/* Resumen Ingresos/Egresos/Balance */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl p-6 text-white shadow-lg">
@@ -619,6 +624,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
           <h3 className="text-xl font-bold text-slate-800">Movimientos de Caja</h3>
           <div className="flex gap-2 flex-wrap">
             <button
+              disabled={!shift}
               onClick={() => setShowZeroModal(true)}
               className="bg-white hover:bg-amber-50 text-amber-700 border-2 border-amber-300 px-4 py-2.5 rounded-xl flex items-center gap-2 font-semibold transition-colors"
             >
@@ -640,6 +646,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
               Exportar
             </button>
             <button
+              disabled={!shift}
               onClick={() => setShowModal(true)}
               className="bg-gradient-to-r from-blue-500 to-cyan-600 hover:from-blue-600 hover:to-cyan-700 text-white px-6 py-2.5 rounded-xl flex items-center gap-2 shadow-lg transition-all"
             >
@@ -653,6 +660,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
           <div className="flex items-center gap-2 flex-wrap">
             <Filter size={20} className="text-slate-600" />
             <button
+              disabled={!shift}
               onClick={() => setDateFilter('shift')}
               className={`px-4 py-2 rounded-xl font-medium transition-all ${
                 dateFilter === 'shift'
@@ -947,6 +955,9 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
             </div>
 
             <div className="p-6 space-y-6">
+              {elevated && selectedTransaction.type === 'income' && <CashCorrection key={selectedTransaction.id} id={selectedTransaction.id} done={() => {
+                setShowDetailModal(false); setSelectedTransaction(null); setSaleDetails(null); reloadAllBalances();
+              }} />}
               {saleDetails ? (
                 <>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1356,7 +1367,7 @@ export default function Caja({ shift, onCloseShift }: CajaProps) {
       )}
 
       {/* Modal cierre de turno */}
-      {showCloseModal && (
+      {showCloseModal && shift && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl">
             <div className="bg-gradient-to-r from-red-500 to-pink-600 p-6 rounded-t-2xl">

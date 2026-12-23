@@ -43,6 +43,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
   const [paymentAccount, setPaymentAccount] = useState<CustomerAccount | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
+  const [paymentId, setPaymentId] = useState('');
   const [paymentLoading, setPaymentLoading] = useState(false);
 
   const [selectedTx, setSelectedTx] = useState<CurrentAccountTransaction | null>(null);
@@ -194,6 +195,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
   };
 
   const handleOpenPayment = (account: CustomerAccount) => {
+    setPaymentId(crypto.randomUUID());
     setPaymentAccount(account);
     setPaymentAmount(String(Number(account.total_debt).toFixed(2)));
     setPaymentMethod('efectivo');
@@ -210,34 +212,14 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
 
     setPaymentLoading(true);
 
-    const newBalance = Number(paymentAccount.total_debt) - amount;
-
-    await supabase
-      .from('customer_accounts')
-      .update({ total_debt: newBalance, updated_at: new Date().toISOString() })
-      .eq('id', paymentAccount.id);
-
-    await supabase.from('current_account_transactions').insert([{
-      customer_account_id: paymentAccount.id,
-      customer_name: paymentAccount.customer_name,
-      customer_lot: paymentAccount.customer_lot,
-      type: 'pago',
-      amount,
-      balance_after: newBalance,
-      payment_method: paymentMethod,
-      description: `Pago de cuenta corriente`,
-      user_name: shift.user_name,
-      shift_id: shift.id,
-    }]);
-
-    await supabase.from('cash_transactions').insert([{
-      shift_id: shift.id,
-      type: 'income',
-      category: 'cuenta_corriente',
-      amount,
-      payment_method: paymentMethod,
-      description: `Pago cta. cte. - ${paymentAccount.customer_name} (Lote ${paymentAccount.customer_lot || '-'})`,
-    }]);
+    const { error } = await supabase.rpc('sil_receive_payment', {
+      p_id: paymentId, p_account: paymentAccount.id, p_shift: shift.id, p_amount: amount, p_method: paymentMethod,
+    });
+    if (error) {
+      setPaymentLoading(false);
+      alert(error.message);
+      return;
+    }
 
     setShowPaymentModal(false);
     setPaymentAccount(null);
