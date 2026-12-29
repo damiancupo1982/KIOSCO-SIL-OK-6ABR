@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { AccountGroup, LotMember, groupAccounts, matchesAccountGroup, transactionPerson, transactionNote } from '../lib/accountGroups';
 import { supabase, CustomerAccount, CurrentAccountTransaction, Sale, Shift, Configuration } from '../lib/supabase';
 import MergeSuggestions from './MergeSuggestions';
 import {
@@ -29,6 +30,10 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
   const [accounts, setAccounts] = useState<CustomerAccount[]>([]);
   const [transactions, setTransactions] = useState<CurrentAccountTransaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [members, setMembers] = useState<LotMember[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const [memberWarning, setMemberWarning] = useState('');
+  const groups = useMemo(()=>groupAccounts(accounts,transactions,members),[accounts,transactions,members]);
   const [search, setSearch] = useState('');
   const [balanceFilter, setBalanceFilter] = useState<'all' | 'debt' | 'zero'>('all');
   const [editAccount, setEditAccount] = useState<CustomerAccount | null>(null);
@@ -40,7 +45,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
   const [config, setConfig] = useState<Configuration | null>(null);
 
   const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [paymentAccount, setPaymentAccount] = useState<CustomerAccount | null>(null);
+  const [paymentAccount, setPaymentAccount] = useState<AccountGroup | null>(null);
   const [paymentAmount, setPaymentAmount] = useState('');
   const [paymentMethod, setPaymentMethod] = useState('efectivo');
   const [paymentId, setPaymentId] = useState('');
@@ -93,67 +98,60 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
     return openCharges.find((charge) => charge.remaining > 0.005)?.createdAt || null;
   };
 
-  const loadData = async () => {
-    setLoading(true);
-    const [{ data: accountsData }, { data: txData }] = await Promise.all([
-      supabase.from('customer_accounts').select('*').order('customer_name'),
-      supabase.from('current_account_transactions').select('*').order('created_at', { ascending: false }),
-    ]);
-    setAccounts(accountsData || []);
-    setTransactions(txData || []);
-    setLoading(false);
-
-    // Check for old debts (> 30 days)
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    const debtors = (accountsData || []).filter(a => Number(a.total_debt) > 0);
-    const oldDebts: { name: string; lot: string; debt: number; days: number }[] = [];
-    for (const acct of debtors) {
-      const acctTxs = (txData || []).filter(
-        (t: CurrentAccountTransaction) => t.customer_account_id === acct.id
-      );
-      const oldestOutstandingCargo = getOldestOutstandingCargo(acctTxs);
-      if (oldestOutstandingCargo) {
-        const daysOld = Math.floor((Date.now() - new Date(oldestOutstandingCargo).getTime()) / (1000 * 60 * 60 * 24));
-        if (daysOld > 30) {
-          oldDebts.push({ name: acct.customer_name, lot: acct.customer_lot, debt: Number(acct.total_debt), days: daysOld });
-        }
-      }
-    }
-    if (oldDebts.length > 0) {
-      oldDebts.sort((a, b) => b.days - a.days);
-      setOldDebtClients(oldDebts);
-      setShowOldDebtWarning(true);
+  const loadRows = async <T,>(table:string, fields='*', internal=false):Promise<T[]> => {
+    const result:T[]=[];
+    for(let from=0;;from+=500){
+      let query=supabase.from(table).select(fields).order('id').range(from,from+499);
+      if(internal)query=query.eq('tipo_socio','INTERNO');
+      const {data,error}=await query;
+      if(error)throw new Error(error.message);
+      const rows=(data??[]) as unknown as T[];
+      result.push(...rows);
+      if(rows.length<500)return result;
     }
   };
 
-  const getAccountTransactions = (accountId: string) =>
-    transactions.filter((t) => t.customer_account_id === accountId);
+  const loadData = async () => {
+    setLoading(true);
+    setLoadError('');
+    setMemberWarning('');
+    try {
+      const [accountsData, txData, memberData] = await Promise.all([
+        loadRows<CustomerAccount>('customer_accounts'),
+        loadRows<CurrentAccountTransaction>('current_account_transactions'),
+        loadRows<LotMember>('socios','id,lot_number,first_name,last_name,category,carnet_status',true).catch(()=>null),
+      ]);
+      setAccounts(accountsData);
+      setTransactions(txData);
+      if(memberData===null)setMemberWarning('No se pudo cargar el padrón de socios. La búsqueda incluye los nombres registrados en cuenta corriente.');
+      setMembers(memberData??[]);
+      const grouped=groupAccounts(accountsData,txData,memberData??[]);
+      const oldDebts: { name:string; lot:string; debt:number; days:number }[]=[];
+      for(const group of grouped.filter(g=>g.total_debt>0)){
+        const oldest=group.accounts.filter(a=>Number(a.total_debt)>0).map(a=>getOldestOutstandingCargo(group.transactions.filter(t=>t.customer_account_id===a.id))).filter((d):d is string=>!!d).sort()[0];
+        if(oldest){
+          const days=Math.floor((Date.now()-new Date(oldest).getTime())/86400000);
+          if(days>30)oldDebts.push({name:group.customer_name,lot:group.customer_lot,debt:group.total_debt,days});
+        }
+      }
+      setOldDebtClients(oldDebts.sort((a,b)=>b.days-a.days));
+      setShowOldDebtWarning(oldDebts.length>0);
+    } catch {
+      setLoadError('No se pudieron cargar todas las cuentas y movimientos. Reintentá antes de registrar pagos.');
+    } finally { setLoading(false); }
+  };
 
-  const filteredAccounts = accounts
-    .filter((a) => {
-      const q = search.trim().toLowerCase();
-      const matchesSearch =
-        a.customer_name.toLowerCase().includes(q) ||
-        a.customer_lot.toLowerCase().includes(q);
-      if (!matchesSearch) return false;
-      if (balanceFilter === 'debt') return Number(a.total_debt) > 0;
-      if (balanceFilter === 'zero') return Number(a.total_debt) === 0;
-      if (!q) return Number(a.total_debt) > 0;
-      return true;
-    })
-    .sort((a, b) => {
-      const debtDifference = Number(b.total_debt) - Number(a.total_debt);
-      return debtDifference !== 0 ? debtDifference : a.customer_name.localeCompare(b.customer_name);
-    });
+  const filteredAccounts = groups.filter(a=>{
+    if(!matchesAccountGroup(a,search))return false;
+    if(balanceFilter==='debt')return a.total_debt>0;
+    if(balanceFilter==='zero')return a.total_debt===0;
+    if(!search.trim())return a.total_debt>0;
+    return true;
+  }).sort((a,b)=>b.total_debt-a.total_debt||a.customer_name.localeCompare(b.customer_name,'es'));
 
-  const hiddenZeroCount =
-    balanceFilter === 'all' && !search.trim()
-      ? accounts.filter((a) => Number(a.total_debt) === 0).length
-      : 0;
-
-  const totalDebt = accounts.reduce((sum, a) => sum + Number(a.total_debt), 0);
-  const debtors = accounts.filter((a) => Number(a.total_debt) > 0).length;
+  const hiddenZeroCount=balanceFilter==='all'&&!search.trim()?groups.filter(a=>a.total_debt===0).length:0;
+  const totalDebt=groups.reduce((sum,a)=>sum+a.total_debt,0);
+  const debtors=groups.filter(a=>a.total_debt>0).length;
 
   const openEditAccount = (account: CustomerAccount) => {
     setEditAccount(account);
@@ -194,7 +192,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
     await loadData();
   };
 
-  const handleOpenPayment = (account: CustomerAccount) => {
+  const handleOpenPayment = (account: AccountGroup) => {
     setPaymentId(crypto.randomUUID());
     setPaymentAccount(account);
     setPaymentAmount(String(Number(account.total_debt).toFixed(2)));
@@ -213,7 +211,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
     setPaymentLoading(true);
 
     const { error } = await supabase.rpc('sil_receive_payment', {
-      p_id: paymentId, p_account: paymentAccount.id, p_shift: shift.id, p_amount: amount, p_method: paymentMethod,
+      p_id: paymentId, ...(paymentAccount.lotKey ? {p_lot:paymentAccount.lotKey} : {p_account:paymentAccount.accounts[0].id}), p_shift: shift.id, p_amount: amount, p_method: paymentMethod,
     });
     if (error) {
       setPaymentLoading(false);
@@ -272,6 +270,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
     await loadData();
   };
 
+  const escapeHtml=(value:unknown)=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]??c));
   const formatDate = (iso: string) => {
     const d = new Date(iso);
     const arg = new Date(d.toLocaleString('en-US', { timeZone: 'America/Argentina/Buenos_Aires' }));
@@ -285,22 +284,24 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
   };
 
   const exportToCSV = () => {
-    const headers = ['Cliente', 'Lote', 'Fecha', 'Hora', 'Tipo', 'Monto', 'Saldo', 'Método', 'Descripción'];
+    const headers = ['Titular o referencia', 'Lote', 'Persona del movimiento', 'Fecha', 'Hora', 'Tipo', 'Monto', 'Saldo del lote', 'Método', 'Notas', 'Deuda actual (una vez por lote)'];
     const rows = filteredAccounts.flatMap((account) => {
-      const txs = getAccountTransactions(account.id);
+      const txs = account.transactions;
       if (txs.length === 0) {
-        return [[account.customer_name, account.customer_lot, '', '', 'Sin movimientos', '', Number(account.total_debt).toFixed(2), '', '']];
+        return [[account.customer_name, account.customer_lot, '', '', '', 'Sin movimientos', '', '', '', '', Number(account.total_debt).toFixed(2)]];
       }
-      return txs.map((tx) => [
+      return txs.map((tx,i) => [
         account.customer_name,
         account.customer_lot,
+        transactionPerson(tx),
         formatDate(tx.created_at),
         formatTime(tx.created_at),
         tx.type === 'cargo' ? 'Cargo' : 'Pago',
         Number(tx.amount).toFixed(2),
-        Number(tx.balance_after).toFixed(2),
+        tx.group_balance==null?'':tx.group_balance.toFixed(2),
         tx.payment_method || '',
-        tx.description,
+        transactionNote(tx),
+        i===0?account.total_debt.toFixed(2):'',
       ]);
     });
 
@@ -318,12 +319,12 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
     link.click();
   };
 
-  const printAccount = (account: CustomerAccount) => {
+  const printAccount = (account: AccountGroup) => {
     const win = window.open('', '', 'height=600,width=600');
     if (!win) return;
-    const txs = getAccountTransactions(account.id);
+    const txs = account.transactions;
     win.document.write(`
-      <html><head><title>Cuenta Corriente - ${account.customer_name}</title>
+      <html><head><title>Cuenta Corriente - ${escapeHtml(account.customer_name)}</title>
       <style>
         body { font-family: Arial, sans-serif; padding: 20px; }
         h1 { color: #333; }
@@ -335,12 +336,12 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
         .summary { margin-top: 16px; font-size: 16px; font-weight: bold; }
       </style></head>
       <body>
-      <h1>${config?.business_name || 'Kiosco'} - Cuenta Corriente</h1>
-      <p><strong>Cliente:</strong> ${account.customer_name}</p>
-      <p><strong>Lote:</strong> ${account.customer_lot || '-'}</p>
+      <h1>${escapeHtml(config?.business_name || 'Kiosco')} - Cuenta Corriente</h1>
+      <p><strong>Titular o referencia:</strong> ${escapeHtml(account.customer_name)}</p>
+      <p><strong>Lote:</strong> ${escapeHtml(account.customer_lot || '-')}</p>
       <p><strong>Fecha de emisión:</strong> ${new Date().toLocaleString('es-AR')}</p>
       <table>
-        <thead><tr><th>Fecha</th><th>Hora</th><th>Tipo</th><th>Monto</th><th>Saldo</th><th>Detalle</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Hora</th><th>Tipo</th><th>Monto</th><th>Saldo del lote</th><th>Notas</th></tr></thead>
         <tbody>
           ${txs.map((tx) => `
             <tr>
@@ -348,11 +349,12 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
               <td>${formatTime(tx.created_at)}</td>
               <td class="${tx.type}">${tx.type === 'cargo' ? 'Cargo' : 'Pago'}</td>
               <td class="${tx.type}">$${Number(tx.amount).toFixed(2)}</td>
-              <td>$${Number(tx.balance_after).toFixed(2)}</td>
-              <td>${tx.description}</td>
+              <td>${tx.group_balance==null?'—':'$'+tx.group_balance.toFixed(2)}</td>
+              <td>${escapeHtml(transactionNote(tx))}</td>
             </tr>`).join('')}
         </tbody>
       </table>
+       ${account.historyMatches?'':'<p>El historial no coincide con el saldo registrado; se conserva el saldo actual sin recalcularlo.</p>'}
       <p class="summary">Saldo actual: $${Number(account.total_debt).toFixed(2)}</p>
       </body></html>
     `);
@@ -375,12 +377,12 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
         .total { margin-top: 16px; font-size: 18px; font-weight: bold; }
       </style></head>
       <body>
-      <h1>${config?.business_name || 'Kiosco'} - Resumen Cuentas Corrientes</h1>
+      <h1>${escapeHtml(config?.business_name || 'Kiosco')} - Resumen Cuentas Corrientes</h1>
       <p><strong>Fecha:</strong> ${new Date().toLocaleString('es-AR')}</p>
       <table>
         <thead><tr><th>Cliente</th><th>Lote</th><th>Deuda</th></tr></thead>
         <tbody>
-          ${debtAccounts.map((a) => `<tr><td>${a.customer_name}</td><td>${a.customer_lot || '-'}</td><td>$${Number(a.total_debt).toFixed(2)}</td></tr>`).join('')}
+          ${debtAccounts.map((a) => `<tr><td>${escapeHtml(a.customer_name)}</td><td>${escapeHtml(a.customer_lot || '-')}</td><td>$${Number(a.total_debt).toFixed(2)}</td></tr>`).join('')}
         </tbody>
       </table>
       <p class="total">Total deuda: $${debtAccounts.reduce((s, a) => s + Number(a.total_debt), 0).toFixed(2)}</p>
@@ -393,6 +395,8 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
   if (loading) {
     return <div className="text-center py-8 text-slate-500">Cargando...</div>;
   }
+
+  if(loadError) return <div className="p-6 text-red-700 bg-red-50 rounded-xl">{loadError}<button onClick={loadData} className="ml-3 font-bold underline">Reintentar</button></div>;
 
   return (
     <div className="space-y-6">
@@ -490,7 +494,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
         <div className="bg-gradient-to-br from-red-500 to-rose-600 rounded-xl p-6 text-white shadow-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-red-100 text-sm">Clientes con Deuda</p>
+              <p className="text-red-100 text-sm">Cuentas con deuda</p>
               <p className="text-3xl font-bold mt-1">{debtors}</p>
             </div>
             <AlertCircle className="opacity-80" size={40} />
@@ -500,7 +504,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
           <div className="flex items-center justify-between">
             <div>
               <p className="text-emerald-100 text-sm">Total Cuentas</p>
-              <p className="text-3xl font-bold mt-1">{accounts.length}</p>
+              <p className="text-3xl font-bold mt-1">{groups.length}</p>
             </div>
             <BookOpen className="opacity-80" size={40} />
           </div>
@@ -511,7 +515,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
         <input
           type="text"
-          placeholder="Buscar por nombre o lote..."
+          placeholder="Buscar por lote o por cualquier integrante..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-full pl-10 pr-4 py-3 bg-white border-2 border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 focus:border-amber-400 transition-all"
@@ -523,22 +527,23 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
           onClick={() => setBalanceFilter('all')}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${balanceFilter === 'all' ? 'bg-amber-500 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}
         >
-          Todos ({accounts.length})
+          Todos ({groups.length})
         </button>
         <button
           onClick={() => setBalanceFilter('debt')}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${balanceFilter === 'debt' ? 'bg-red-500 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}
         >
-          Con deuda ({accounts.filter(a => Number(a.total_debt) > 0).length})
+          Con deuda ({groups.filter(a => a.total_debt > 0).length})
         </button>
         <button
           onClick={() => setBalanceFilter('zero')}
           className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${balanceFilter === 'zero' ? 'bg-green-500 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}`}
         >
-          Saldo 0 ({accounts.filter(a => Number(a.total_debt) === 0).length})
+          Saldo 0 ({groups.filter(a => a.total_debt === 0).length})
         </button>
       </div>
 
+      {memberWarning && <p className="text-sm text-amber-700">{memberWarning}</p>}
       <MergeSuggestions accounts={accounts} onMerged={loadData} />
 
       <div className="space-y-3">
@@ -558,7 +563,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
         {filteredAccounts.map((account) => {
           const debt = Number(account.total_debt);
           const isExpanded = expandedAccount === account.id;
-          const accountTxs = getAccountTransactions(account.id);
+          const accountTxs = account.transactions;
 
           return (
             <div
@@ -579,8 +584,9 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
                     {debt > 0 ? <Clock size={20} /> : <CheckCircle size={20} />}
                   </div>
                   <div className="min-w-0">
-                    <p className="font-bold text-slate-800 truncate">{account.customer_name}</p>
-                    <p className="text-sm text-slate-500">Lote: {account.customer_lot || '-'}</p>
+                    <p className="font-bold text-slate-800 truncate">{account.lotKey ? `Lote ${account.lotKey}` : account.customer_name}</p>
+                    <p className="text-sm text-slate-500">{account.lotKey ? account.customer_name : `Sin lote identificado · ${account.customer_lot || '-'}`}</p>
+                    {account.lotKey && <p className="text-xs text-slate-400">{account.accounts.length} {account.accounts.length===1?'cuenta individual':'cuentas individuales'}</p>}
                   </div>
                 </div>
 
@@ -606,9 +612,9 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
                   )}
 
                   <button
-                    onClick={() => openEditAccount(account)}
+                    onClick={() => account.accounts.length===1 ? openEditAccount(account.accounts[0]) : setExpandedAccount(account.id)}
                     className="p-2 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all"
-                    title="Editar nombre y lote"
+                    title={account.accounts.length===1?'Editar nombre y lote':'Ver cuentas individuales para editar'}
                   >
                     <Pencil size={18} />
                   </button>
@@ -634,6 +640,15 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
 
               {isExpanded && (
                 <div className="border-t border-slate-200 p-4">
+                  {account.lotKey && <div className="mb-4 rounded-xl border border-slate-200 p-3 space-y-2">
+                    <p className="font-semibold text-sm text-slate-700">Integrantes con cuenta · Lote {account.lotKey}</p>
+                    {account.accounts.map(a=><div key={a.id} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="text-slate-700">{a.customer_name}</span>
+                      <div className="flex items-center gap-2"><span className="font-semibold">${Number(a.total_debt).toFixed(2)}</span>
+                        <button title="Editar cuenta individual" onClick={()=>openEditAccount(a)} className="text-slate-500 hover:text-amber-600 p-1"><Pencil size={15}/></button></div>
+                    </div>)}
+                  </div>}
+                  {!account.historyMatches && <p className="text-xs text-amber-700 mb-3">El historial no coincide con el saldo registrado. Se conserva la deuda actual; el saldo histórico del lote no se recalcula.</p>}
                   <h4 className="font-semibold text-slate-700 mb-3 flex items-center gap-2">
                     <Clock size={16} />
                     Historial de movimientos
@@ -649,9 +664,9 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
                             <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Hora</th>
                             <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Tipo</th>
                             <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Monto</th>
-                            <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Saldo</th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Saldo del lote</th>
                             <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Método</th>
-                            <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Detalle</th>
+                            <th className="px-3 py-2 text-left text-xs font-medium text-slate-500 uppercase">Notas / quién compró</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100">
@@ -687,14 +702,14 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
                                 {tx.type === 'cargo' ? '+' : '-'}${Number(tx.amount).toFixed(2)}
                               </td>
                               <td className="px-3 py-2 text-slate-700 font-medium">
-                                ${Number(tx.balance_after).toFixed(2)}
+                                {tx.group_balance==null?'—':`$${tx.group_balance.toFixed(2)}`}
                               </td>
                               <td className="px-3 py-2 text-slate-500 capitalize">
                                 {tx.payment_method || '-'}
                               </td>
                               <td className="px-3 py-2 text-slate-600">
                                 <span className="flex items-center gap-1.5">
-                                  {tx.description}
+                                  <span><strong className="block">{tx.type==='cargo'?'Compró: ':'Imputado a: '}{transactionPerson(tx)}</strong><span className="text-xs">{tx.description}</span></span>
                                   {tx.sale_id && (
                                     <Receipt size={14} className="text-blue-400 flex-shrink-0" />
                                   )}
@@ -735,7 +750,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
               }`}>
                 <div>
                   <p className="text-xs text-slate-500">{selectedTx.type === 'cargo' ? 'Cargo' : 'Pago'} - {formatDate(selectedTx.created_at)} {formatTime(selectedTx.created_at)}</p>
-                  <p className="font-semibold text-slate-800">{selectedTx.customer_name}</p>
+                  <p className="font-semibold text-slate-800">{transactionPerson(selectedTx)}</p>
                   <p className="text-xs text-slate-500">Lote: {selectedTx.customer_lot || '-'}</p>
                 </div>
                 <p className={`text-xl font-bold ${selectedTx.type === 'cargo' ? 'text-red-600' : 'text-emerald-600'}`}>
@@ -959,11 +974,11 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
 
             <div className="p-6 space-y-4">
               <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
-                <p className="text-sm text-slate-600">Cliente</p>
+                <p className="text-sm text-slate-600">{paymentAccount.lotKey?'Titular o referencia':'Cliente'}</p>
                 <p className="font-bold text-slate-800 text-lg">{paymentAccount.customer_name}</p>
                 <p className="text-sm text-slate-500">Lote: {paymentAccount.customer_lot || '-'}</p>
                 <div className="mt-2 pt-2 border-t border-amber-200">
-                  <p className="text-sm text-slate-600">Deuda actual</p>
+                  <p className="text-sm text-slate-600">{paymentAccount.lotKey?'Deuda total del lote':'Deuda actual'}</p>
                   <p className="text-2xl font-bold text-amber-600">
                     ${Number(paymentAccount.total_debt).toFixed(2)}
                   </p>
@@ -1013,6 +1028,7 @@ export default function CuentaCorriente({ shift }: CuentaCorrienteProps) {
                 </div>
               )}
 
+              {paymentAccount.lotKey && <p className="text-xs text-slate-500">El pago se distribuye entre las cuentas del lote, empezando por los consumos pendientes más antiguos.</p>}
               <button
                 onClick={handleRegisterPayment}
                 disabled={paymentLoading || !paymentAmount || parseFloat(paymentAmount) <= 0}

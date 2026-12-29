@@ -116,6 +116,7 @@ export interface CustomerAccount {
 }
 
 export interface CurrentAccountTransaction {
+  original_customer_name?: string | null;
   id: string;
   customer_account_id: string;
   customer_name: string;
