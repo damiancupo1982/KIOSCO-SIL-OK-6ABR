@@ -171,6 +171,15 @@ export default function Ventas({ shift }: VentasProps) {
     } : item));
   };
 
+  // El nombre editable pertenece al renglón de esta venta, no al catálogo.
+  const isCustomConcept = (id: string) =>
+    products.some(product => product.id === id && product.name.trim().toLowerCase() === 'prueba');
+
+  const updateProductName = (id: string, name: string) => {
+    if (!isCustomConcept(id)) return;
+    setCart(current => current.map(item => item.product_id === id ? { ...item, product_name: name } : item));
+  };
+
   const updatePrice = (id: string, newPrice: number) => {
     if (newPrice < 0) return;
     setCart(
@@ -187,6 +196,10 @@ export default function Ventas({ shift }: VentasProps) {
       return alert('Carrito vacío o sin turno activo');
     }
 
+    if (cart.some(item => isCustomConcept(item.product_id) && !item.product_name.trim())) {
+      return alert('Ingresá el concepto del artículo PRUEBA antes de confirmar la venta.');
+    }
+
     const prepared = preparePayments(amounts, total, customer.name, customer.lot);
     if ('error' in prepared) {
       return alert(prepared.error);
@@ -194,7 +207,7 @@ export default function Ventas({ shift }: VentasProps) {
 
     const result = await processSale({
       shift,
-      items: cart,
+      items: cart.map(item => isCustomConcept(item.product_id) ? { ...item, product_name: item.product_name.trim() } : item),
       payments: prepared.payments,
       customerName: customer.name,
       customerLot: customer.lot,
@@ -379,9 +392,21 @@ export default function Ventas({ shift }: VentasProps) {
                   className="bg-white rounded-lg p-3 border-2 border-slate-200 hover:border-emerald-300 transition-all"
                 >
                   <div className="flex justify-between items-start mb-2">
-                    <span className="font-semibold text-sm text-slate-800">
-                      {item.product_name}
-                    </span>
+                    {isCustomConcept(item.product_id) ? (
+                      <label className="min-w-0 flex-1 mr-2">
+                        <span className="block text-[10px] font-bold text-emerald-700 uppercase mb-1">Concepto de la venta</span>
+                        <input
+                          type="text"
+                          aria-label="Concepto del artículo PRUEBA"
+                          value={item.product_name}
+                          onChange={(e) => updateProductName(item.product_id, e.target.value)}
+                          placeholder="Ingresá el concepto"
+                          className="w-full min-w-0 px-2 py-1.5 text-sm font-semibold text-slate-800 border-2 border-emerald-300 rounded-lg focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </label>
+                    ) : (
+                      <span className="font-semibold text-sm text-slate-800">{item.product_name}</span>
+                    )}
                     <button
                       onClick={() => updateQuantity(item.product_id, 0)}
                       className="text-red-500 hover:text-red-700 hover:bg-red-50 p-1 rounded transition-all"
