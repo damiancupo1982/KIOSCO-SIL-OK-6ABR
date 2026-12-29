@@ -38,7 +38,7 @@ export default function ClassCheckout({ session, items, lessons, professors, ini
   const size = lesson?.product_name.trim().match(/^clase\s*x([1-4])$/i);
   const issue = !lesson ? 'Agregá la tarifa de clase antes de cobrar.'
     : lessons.length !== 1 ? 'Dejá una sola tarifa de clase para el grupo.'
-    : !players.length || players.length > 4 ? 'Revisá los jugadores de la cancha.'
+    : !players.length || players.length > (session.event_type === 'clase' ? 50 : 4) ? 'Revisá los jugadores de la cancha.'
     : size && Number(size[1]) !== players.length ? 'La tarifa elegida no corresponde a los ' + players.length + ' jugadores. Revisá la clase.'
     : ![1,players.length].includes(lesson.quantity) ? 'Retirá la clase y agregala una sola vez para el grupo.'
     : fee <= 0 ? 'Ingresá el precio individual de la clase.'

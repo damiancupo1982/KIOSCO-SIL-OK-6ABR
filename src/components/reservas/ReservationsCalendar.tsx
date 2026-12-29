@@ -90,7 +90,7 @@ const buildBlocks = (events: CourtReservation[], sessions: CourtSession[]): Agen
       date,
       startMin,
       endMin: Math.min(Math.max(endMin, startMin + 1), LAST_MINUTE),
-      headline: linked ? playerLabel(linked.titular_lot, linked.titular_name) : playerLabel(s.titular_lot, s.titular_name),
+      headline: s.event_type === 'clase' ? s.players.map(p=>p.name).join(', ') : linked ? playerLabel(linked.titular_lot, linked.titular_name) : playerLabel(s.titular_lot, s.titular_name),
       detail:
         s.status !== 'abierta'
           ? 'Cancha utilizada'

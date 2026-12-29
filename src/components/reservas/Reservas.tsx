@@ -44,7 +44,7 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
   const [sessions, setSessions] = useState<CourtSession[]>([]);
   const [lateSessions, setLateSessions] = useState<CourtSession[]>([]);
   const [totals, setTotals] = useState<Record<string, number>>({});
-  const [todayReservations, setTodayReservations] = useState<CourtReservation[]>([]);
+  const [pendingReservations, setPendingReservations] = useState<CourtReservation[]>([]);
   const [eventDraft, setEventDraft] = useState<EventDraft | null>(null);
   const [openDraft, setOpenDraft] = useState<OpenDraft | null>(null);
   const [showPlayed, setShowPlayed] = useState(false);
@@ -52,16 +52,16 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
   const [loadError, setLoadError] = useState('');
 
   const loadBoard = useCallback(async () => {
-    const [sessionsRes, reservationsRes] = await Promise.all([
+    const today = todayISO();
+    const now = nowTimeHHMM();
+    const [sessionsRes, ...reservationResults] = await Promise.all([
       supabase.from('court_sessions').select('*').eq('status', 'abierta'),
-      supabase
-        .from('court_reservations')
-        .select('*')
-        .eq('reservation_date', todayISO())
-        .eq('status', 'reservada')
-        .order('start_time'),
+      ...COURTS.map(court => supabase.from('court_reservations').select('*')
+        .eq('court',court).eq('status','reservada')
+        .or(`reservation_date.gt.${today},and(reservation_date.eq.${today},end_time.gt.${now}:00)`)
+        .order('reservation_date').order('start_time').limit(2)),
     ]);
-    if (sessionsRes.error || reservationsRes.error) {
+    if (sessionsRes.error || reservationResults.some(r=>r.error)) {
       setLoadError('No se pudo cargar el estado de las canchas.');
       return;
     }
@@ -69,7 +69,7 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
     const open = (sessionsRes.data as CourtSession[]) || [];
     setSessions(open);
     setLateSessions(open.filter((s) => s.is_late_entry));
-    setTodayReservations((reservationsRes.data as CourtReservation[]) || []);
+    setPendingReservations(reservationResults.flatMap(r => (r.data as CourtReservation[]) || []));
 
     if (open.length) {
       const { data: items } = await supabase
@@ -96,9 +96,10 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
 
   const courtEvents = (court: number) => {
     const now = minutesOf(nowTimeHHMM());
-    const pending = todayReservations.filter((r) => r.court === court && minutesOf(formatTime(r.end_time)) > now);
-    const current = pending.find((r) => minutesOf(formatTime(r.start_time)) <= now + 60);
-    return { current, next: current ? undefined : pending[0] };
+    const today = todayISO();
+    const pending = pendingReservations.filter(r => r.court===court && (r.reservation_date>today || (r.reservation_date===today && minutesOf(formatTime(r.end_time))>now)));
+    const current = pending.find(r=>r.reservation_date===today && minutesOf(formatTime(r.start_time))<=now);
+    return { current, next:pending.find(r=>r.id!==current?.id), first:pending[0] };
   };
 
   if (turnoId) {
@@ -187,7 +188,9 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
           {COURTS.map((court) => {
             const session = sessions.find((s) => s.court === court && !s.is_late_entry);
-            const { current: reservation, next } = session ? { current: undefined, next: undefined } : courtEvents(court);
+            const {current, next, first} = courtEvents(court);
+            const reservation = session ? undefined : current;
+            const nextEvent = session ? first : next;
             return (
               <CourtCard
                 key={court}
@@ -195,10 +198,16 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
                 session={session}
                 sessionTotal={session ? totals[session.id] ?? 0 : 0}
                 reservation={reservation}
-                nextEvent={next}
+                nextEvent={nextEvent}
                 onSchedule={() => setEventDraft({ type: 'reserva', court })}
-                onOpen={() => setOpenDraft({ court })}
-                onViewReservation={() => reservation && setEventDraft({ type: reservation.event_type, court, event: reservation })}
+                onOpen={() => {
+                  const {current: active} = courtEvents(court);
+                  if (active && !['reserva','clase'].includes(active.event_type)) {
+                    setEventDraft({type:active.event_type,court,event:active}); return;
+                  }
+                  setOpenDraft({ court, reservation:active });
+                }}
+                onViewReservation={(event) => setEventDraft({ type: event.event_type, court, event })}
                 onViewTurno={() => session && setTurnoId(session.id)}
               />
             );

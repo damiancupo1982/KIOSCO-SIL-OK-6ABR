@@ -16,6 +16,7 @@ interface LotPersonInputProps {
   onChange: (player: CourtPlayer) => void;
   label: string;
   highlight?: boolean;
+  allowManualName?: boolean;
 }
 
 const MANUAL = '__manual__';
@@ -24,7 +25,7 @@ const isExtSearch = (lot: string) => /^ext/i.test(lot.trim());
 const statusSuffix = (s: SocioOption) =>
   s.carnet_status === 'baja' ? ' (carnet dado de baja)' : s.carnet_status !== 'activo' ? ' (carnet pausado)' : '';
 
-export default function LotPersonInput({ value, onChange, label, highlight }: LotPersonInputProps) {
+export default function LotPersonInput({ value, onChange, label, highlight, allowManualName = false }: LotPersonInputProps) {
   const [options, setOptions] = useState<SocioOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchedLot, setSearchedLot] = useState('');
@@ -35,6 +36,7 @@ export default function LotPersonInput({ value, onChange, label, highlight }: Lo
     if (!lot) {
       setOptions([]);
       setSearchedLot('');
+      setLoading(false);
       return;
     }
     let cancelled = false;
@@ -53,7 +55,7 @@ export default function LotPersonInput({ value, onChange, label, highlight }: Lo
       setSearchedLot(lot);
       const found = error ? [] : (data as SocioOption[]) || [];
       setOptions(found);
-      if (!value.socio_id && value.name.trim()) {
+      if (!allowManualName && !value.socio_id && value.name.trim()) {
         const match = found.find((o) => fullName(o).toLowerCase() === value.name.trim().toLowerCase());
         if (match) {
           setManual(false);
@@ -75,7 +77,7 @@ export default function LotPersonInput({ value, onChange, label, highlight }: Lo
 
   const handleLot = (lot: string) => {
     setManual(false);
-    onChange({ lot, name: '', socio_id: null, is_socio: false });
+    onChange({ lot, name: allowManualName ? value.name : '', socio_id: null, is_socio: false });
   };
 
   const handleSelect = (id: string) => {
@@ -109,6 +111,28 @@ export default function LotPersonInput({ value, onChange, label, highlight }: Lo
       : highlight
       ? 'border-sky-200 bg-sky-50/40'
       : 'border-slate-200 bg-white';
+
+  if (allowManualName) return (
+    <div className="rounded-xl border-2 border-slate-200 bg-white p-3 space-y-2">
+      <span className="text-xs font-bold uppercase tracking-wide text-slate-600">{label}</span>
+      <div className="grid grid-cols-[1fr_96px] gap-2">
+        <input aria-label={`${label}: nombre`} value={value.name}
+          onChange={e => { setManual(true); onChange({ ...value, name:e.target.value, socio_id:null, is_socio:false }); }}
+          placeholder="Nombre y apellido" className="w-full px-3 py-2.5 border-2 border-slate-200 rounded-lg text-sm"/>
+        <input aria-label={`${label}: lote`} value={value.lot} onChange={e=>handleLot(e.target.value)}
+          placeholder="Lote / EXT" className="w-full px-3 py-2.5 border-2 border-slate-200 rounded-lg text-sm"/>
+      </div>
+      {loading && <p className="text-xs text-slate-500 flex gap-1 items-center"><Loader2 size={13} className="animate-spin"/> Buscando socios...</p>}
+      {lotSearched && options.length>0 && (
+        <select aria-label={`${label}: elegir socio`} value={value.socio_id ?? ''}
+          onChange={e => { if(e.target.value) handleSelect(e.target.value); }}
+          className="w-full border border-slate-200 rounded-lg px-3 py-2 bg-white text-sm">
+          <option value="">Elegir socio del lote (opcional)</option>
+          {options.map(o=><option key={o.id} value={o.id}>{fullName(o)}{statusSuffix(o)}</option>)}
+        </select>
+      )}
+    </div>
+  );
 
   return (
     <div className={`rounded-xl border-2 p-3 transition-colors ${borderClass}`}>

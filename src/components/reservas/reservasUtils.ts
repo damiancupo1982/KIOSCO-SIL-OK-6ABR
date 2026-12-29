@@ -127,10 +127,11 @@ export const eventSummary = (r: {
   student: string;
   class_amount?: number | null;
   class_series_id?: string | null;
+  scheduled_players?: {name:string;lot:string}[] | null;
 }) => {
   if (r.event_type === 'reserva') return `${r.titular_lot ? `Lote ${r.titular_lot} - ` : ''}${r.titular_name}`;
   if (r.event_type === 'clase')
-    return [r.professor && `Profesor: ${r.professor}`, r.student, r.class_amount != null && money(r.class_amount), r.class_series_id && 'Semanal'].filter(Boolean).join(' · ');
+    return [r.scheduled_players?.length ? r.scheduled_players.map(p=>p.name).join(', ') : r.student, r.professor && `Profesor: ${r.professor}`, r.class_amount != null && money(r.class_amount), r.class_series_id && 'Semanal'].filter(Boolean).join(' · ');
   return r.title;
 };
 
@@ -147,7 +148,7 @@ export const RPC_ERRORS: Record<string, string> = {
   court_already_open: 'Esta cancha ya tiene un turno abierto.',
   reservation_not_available: 'La reserva ya no está disponible (fue abierta o cancelada).',
   titular_required: 'Debe indicar el nombre del titular.',
-  invalid_players: 'Debe cargar entre 1 y 4 jugadores.',
+  invalid_players: 'Revisá los jugadores: hasta 4 en partidos y hasta 50 en clases.',
   session_not_open: 'Este turno ya fue cerrado.',
   session_has_items: 'El turno tiene consumos: debe cobrarse.',
   invalid_guest_charge: 'Cantidad o precio de invitado inválido.',
@@ -155,6 +156,7 @@ export const RPC_ERRORS: Record<string, string> = {
 };
 
 export const rpcErrorMessage = (message: string | undefined) => {
+  if (message?.startsWith('player_lot_required:')) return `Falta el número de lote / EXT de ${message.slice('player_lot_required:'.length)}.`;
   const busy = message?.match(/court_busy:(\d{2}:\d{2})-(\d{2}:\d{2})/);
   if (busy) return `Esta cancha ya se encuentra ocupada entre las ${busy[1]} y las ${busy[2]}.`;
   const key = Object.keys(RPC_ERRORS).find((k) => message?.includes(k));

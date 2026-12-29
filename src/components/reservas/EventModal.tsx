@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, GraduationCap, Loader2, PlayCircle, Save, Trophy, Wrench, X, XCircle } from 'lucide-react';
+import { CalendarPlus, GraduationCap, Loader2, PlayCircle, Plus, Save, Trash2, Trophy, Wrench, X, XCircle } from 'lucide-react';
 import { supabase, CourtPlayer, CourtReservation, Professor } from '../../lib/supabase';
 import LotPersonInput from './LotPersonInput';
 import BookingInfoCard, { OpeningRecord } from './BookingInfoCard';
@@ -15,6 +15,7 @@ import {
   minutesOf,
   rpcErrorMessage,
   todayISO,
+  nowTimeHHMM,
 } from './reservasUtils';
 
 interface EventModalProps {
@@ -74,7 +75,15 @@ export default function EventModal({
   const [professor, setProfessor] = useState(event?.professor ?? '');
   const [professorId, setProfessorId] = useState<string>(event?.professor_id ?? '');
   const [professorList, setProfessorList] = useState<Professor[]>([]);
-  const [student, setStudent] = useState(event?.student ?? '');
+  const [classPlayers, setClassPlayers] = useState<CourtPlayer[]>(() => {
+    const saved = event?.scheduled_players;
+    if (saved?.length) return saved.map(p => ({ ...p }));
+    return [{ lot: '', name: event?.student ?? '', socio_id: null, is_socio: false }];
+  });
+  const filledClassPlayers = classPlayers.filter(p => p.name.trim()).map(p => ({ ...p, name: p.name.trim(), lot: p.lot.trim() }));
+  const student = filledClassPlayers.map(p => p.name).join(', ');
+  const changeClassPlayer = (i: number, field: 'lot' | 'name', value: string) =>
+    setClassPlayers(prev => prev.map((p, j) => j === i ? { ...p, [field]: value, socio_id: null, is_socio: false } : p));
   const [classAmount, setClassAmount] = useState(event?.class_amount == null ? '' : String(event.class_amount));
   const [repeatWeekly, setRepeatWeekly] = useState(false);
   const [notes, setNotes] = useState(event?.notes ?? '');
@@ -133,6 +142,7 @@ export default function EventModal({
     if (type === 'torneo' && !title.trim()) return setError('Ingrese el nombre del torneo.');
     if (type === 'clase') {
       if (!professorId) return setError('Seleccione un profesor.');
+      if (classPlayers.some(p => p.lot.trim() && !p.name.trim())) return setError('Completá el nombre de cada jugador que tenga un lote.');
       if (classAmount.trim() !== '' && (!Number.isFinite(Number(classAmount)) || Number(classAmount) < 0 || Number(classAmount) > 9999999999.99)) return setError('Ingrese un importe válido.');
       if (repeatWeekly && (!student.trim() || classAmount.trim() === '')) return setError('Ingrese el alumno o grupo y el importe de la clase recurrente.');
     }
@@ -159,6 +169,7 @@ export default function EventModal({
       ...(type === 'clase' ? {
         p_class_amount: classAmount.trim() === '' ? null : Number(classAmount),
         p_repeat_weekly: !isEdit && repeatWeekly,
+        p_scheduled_players: filledClassPlayers,
       } : {}),
     });
     setSaving(false);
@@ -251,7 +262,7 @@ export default function EventModal({
             </div>
           </div>
 
-          {type === 'reserva' && <LotPersonInput label="Titular" value={titular} onChange={setTitular} highlight />}
+          {type === 'reserva' && <fieldset disabled={!editable || saving}><LotPersonInput label="Titular" value={titular} onChange={setTitular} highlight allowManualName /></fieldset>}
 
           {type === 'clase' && (
             <div className="space-y-3">
@@ -271,9 +282,28 @@ export default function EventModal({
                   {professorList.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
-              <div>
-                <label className={labelClass}>Alumno o grupo (opcional)</label>
-                <input value={student} disabled={!editable} onChange={(e) => setStudent(e.target.value)} className={inputClass} />
+              <div className="space-y-2">
+                <label className={labelClass}>Jugadores de la clase ({filledClassPlayers.length})</label>
+                <div className="grid grid-cols-[1fr_88px_32px] gap-2 text-xs text-slate-500 font-semibold">
+                  <span>Nombre y apellido</span><span>Lote / EXT</span><span />
+                </div>
+                {classPlayers.map((player, i) => (
+                  <div key={i} className="grid grid-cols-[1fr_88px_32px] gap-2 items-center">
+                    <input aria-label={`Nombre jugador ${i+1}`} value={player.name} disabled={!editable || saving}
+                      onChange={e => changeClassPlayer(i, 'name', e.target.value)} className={inputClass} placeholder={`Jugador ${i+1}`} />
+                    <input aria-label={`Lote jugador ${i+1}`} value={player.lot} disabled={!editable || saving}
+                      onChange={e => changeClassPlayer(i, 'lot', e.target.value)} className={inputClass} placeholder="Lote" />
+                    {editable && <button type="button" title="Quitar jugador" aria-label={`Quitar jugador ${i+1}`} disabled={saving}
+                      onClick={() => setClassPlayers(prev => prev.length===1 ? [{ lot:'', name:'', socio_id:null, is_socio:false }] : prev.filter((_,j)=>j!==i))}
+                      className="p-2 rounded-lg text-red-600 hover:bg-red-50"><Trash2 size={16}/></button>}
+                  </div>
+                ))}
+                {editable && <button type="button" disabled={saving || classPlayers.length>=50}
+                  onClick={() => setClassPlayers(prev => [...prev, { lot:'', name:'', socio_id:null, is_socio:false }])}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl border-2 border-emerald-200 text-emerald-700 font-semibold text-sm hover:bg-emerald-50 disabled:opacity-50">
+                  <Plus size={16}/> Agregar jugador
+                </button>}
+                <p className="text-xs text-slate-500">Podés completar los lotes que falten al abrir la cancha.</p>
               </div>
               <div>
                 <label className={labelClass}>Importe de la clase ($)</label>
@@ -320,7 +350,10 @@ export default function EventModal({
         </div>
 
         <div className="px-6 py-4 border-t border-slate-100 space-y-2">
-          {isEdit && editable && type === 'reserva' && onOpenCourt && (
+          {isEdit && editable && (type === 'reserva' || type === 'clase') && onOpenCourt &&
+            event!.reservation_date === todayISO() &&
+            minutesOf(formatTime(event!.start_time)) <= minutesOf(nowTimeHHMM()) &&
+            minutesOf(formatTime(event!.end_time)) > minutesOf(nowTimeHHMM()) && (
             <button
               onClick={() => onOpenCourt(event!)}
               disabled={saving}

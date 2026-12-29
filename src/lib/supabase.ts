@@ -149,6 +149,7 @@ export interface CourtReservation {
   event_group: string;
   class_amount?: number | null;
   class_series_id?: string | null;
+  scheduled_players?: CourtPlayer[] | null;
   title: string;
   professor: string;
   professor_id: string | null;

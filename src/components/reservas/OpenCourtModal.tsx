@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { Loader2, PlayCircle, Save, Users, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Loader2, PlayCircle, Plus, Save, Trash2, Users, X } from 'lucide-react';
 import { supabase, CourtPlayer, CourtReservation, CourtSession } from '../../lib/supabase';
 import LotPersonInput from './LotPersonInput';
-import { courtLabel, rpcErrorMessage } from './reservasUtils';
+import { courtLabel, formatTime, money, rpcErrorMessage } from './reservasUtils';
 
 interface OpenCourtModalProps {
   court: number;
@@ -16,18 +16,30 @@ interface OpenCourtModalProps {
 const emptyPlayer = (): CourtPlayer => ({ lot: '', name: '', socio_id: null, is_socio: false });
 
 export default function OpenCourtModal({ court, reservation, session, userName, onClose, onDone }: OpenCourtModalProps) {
-  const [players, setPlayers] = useState<CourtPlayer[]>(
-    session
-      ? [0, 1, 2, 3].map((i) => session.players[i] ?? emptyPlayer())
-      : [
-          reservation
-            ? { lot: reservation.titular_lot, name: reservation.titular_name, socio_id: null, is_socio: false }
-            : emptyPlayer(),
-          emptyPlayer(),
-          emptyPlayer(),
-          emptyPlayer(),
-        ]
-  );
+  const isClass = (session?.event_type ?? reservation?.event_type) === 'clase';
+  const linked = !!(reservation || session?.reservation_id || isClass);
+  const maxPlayers = isClass ? 50 : 4;
+  const [players, setPlayers] = useState<CourtPlayer[]>(() => {
+    if (session) return isClass ? (session.players.length ? session.players.map(p=>({...p})) : [emptyPlayer()]) : [0,1,2,3].map(i=>session.players[i] ?? emptyPlayer());
+    if (reservation?.event_type === 'clase') {
+      return reservation.scheduled_players?.length
+        ? reservation.scheduled_players.map(p=>({...p}))
+        : [{...emptyPlayer(), name:reservation.student || ''}];
+    }
+    return [reservation ? {...emptyPlayer(), lot:reservation.titular_lot || '', name:reservation.titular_name || ''} : emptyPlayer(), emptyPlayer(), emptyPlayer(), emptyPlayer()];
+  });
+  const [rowIds, setRowIds] = useState(() => players.map((_,i)=>i));
+  const rowId = useRef(100);
+  const addPlayer = () => {
+    if (players.length>=maxPlayers) return;
+    setPlayers(prev=>[...prev,emptyPlayer()]);
+    setRowIds(prev=>[...prev,rowId.current++]);
+  };
+  const removePlayer = (i:number) => {
+    if (players.length===1) { setPlayers([emptyPlayer()]); return; }
+    setPlayers(prev=>prev.filter((_,j)=>i!==j));
+    setRowIds(prev=>prev.filter((_,j)=>i!==j));
+  };
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -36,14 +48,16 @@ export default function OpenCourtModal({ court, reservation, session, userName, 
 
   const handleOpen = async () => {
     setError('');
-    const titular = players[0];
-    if (!titular.name.trim()) return setError('El Jugador 1 (titular) es obligatorio.');
+    if (!players.some(p=>p.name.trim())) return setError('Cargá al menos un jugador.');
     const incomplete = players.findIndex((p) => p.lot.trim() && !p.name.trim());
     if (incomplete >= 0) return setError(`Complete el nombre del Jugador ${incomplete + 1} o borre su lote.`);
 
     const filled = players
       .filter((p) => p.name.trim())
       .map((p) => ({ ...p, lot: p.lot.trim(), name: p.name.trim() }));
+    const titular = filled[0];
+    const missingLot = filled.find(p=>!p.lot);
+    if (linked && missingLot) return setError(`Falta el número de lote / EXT de ${missingLot.name}. Completalo para abrir la cancha.`);
 
     setSaving(true);
     const titularFields = {
@@ -88,7 +102,7 @@ export default function OpenCourtModal({ court, reservation, session, userName, 
               <h3 className="text-lg font-bold text-slate-800">
                 {session ? `Jugadores - ${courtLabel(court)}` : `Abrir ${courtLabel(court)}`}
               </h3>
-              <p className="text-xs text-slate-500">Hasta 4 jugadores. El Jugador 1 es el titular.</p>
+              <p className="text-xs text-slate-500">{isClass ? 'Clase grupal · Agregá o quitá jugadores.' : 'Hasta 4 jugadores.'} El primer jugador es el titular.</p>
             </div>
           </div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500">
@@ -96,16 +110,25 @@ export default function OpenCourtModal({ court, reservation, session, userName, 
           </button>
         </div>
 
-        <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-3 overflow-y-auto">
-          {players.map((p, i) => (
-            <LotPersonInput
-              key={i}
-              label={i === 0 ? 'Jugador 1 - Titular' : `Jugador ${i + 1}`}
-              value={p}
-              onChange={(player) => updatePlayer(i, player)}
-              highlight={i === 0}
-            />
-          ))}
+        <div className="p-6 space-y-3 overflow-y-auto">
+          {reservation && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <strong>{isClass ? 'Clase agendada' : 'Reserva agendada'} · {formatTime(reservation.start_time)} a {formatTime(reservation.end_time)}</strong>
+            {isClass && reservation.professor && <p>Profesor: {reservation.professor}</p>}
+            {isClass && reservation.class_amount != null && <p>Importe acordado en Agenda: {money(reservation.class_amount)}</p>}
+            <p className="text-xs mt-1">Los jugadores están precargados. Revisá los datos y completá los lotes faltantes.</p>
+          </div>}
+          <fieldset disabled={saving} className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {players.map((p, i) => (
+              <div className="relative" key={rowIds[i]}>
+                <LotPersonInput label={i === 0 ? 'Jugador 1 - Titular' : `Jugador ${i + 1}`}
+                  value={p} onChange={(player) => updatePlayer(i, player)} highlight={i === 0} allowManualName={linked}/>
+                {(linked || isClass) && <button type="button" aria-label={`Quitar jugador ${i+1}`} title="Quitar jugador"
+                  onClick={()=>removePlayer(i)} className="absolute top-1.5 right-1.5 p-1.5 bg-white rounded-lg text-red-600 hover:bg-red-50"><Trash2 size={15}/></button>}
+              </div>
+            ))}
+            {players.length < maxPlayers && <button type="button" onClick={addPlayer}
+              className="col-span-full flex items-center justify-center gap-2 border-2 border-emerald-200 text-emerald-700 rounded-xl py-2.5 font-semibold"><Plus size={17}/> Agregar jugador</button>}
+          </fieldset>
         </div>
 
         <div className="px-6 py-4 border-t border-slate-100 space-y-3">

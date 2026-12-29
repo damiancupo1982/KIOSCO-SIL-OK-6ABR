@@ -7,6 +7,8 @@ import {
   formatClock,
   formatDuration,
   formatTime,
+  formatDateShort,
+  todayISO,
   minutesOf,
   money,
   nowTimeHHMM,
@@ -20,7 +22,7 @@ interface CourtCardProps {
   nextEvent?: CourtReservation;
   onSchedule: () => void;
   onOpen: () => void;
-  onViewReservation: () => void;
+  onViewReservation: (event: CourtReservation) => void;
   onViewTurno: () => void;
 }
 
@@ -38,6 +40,7 @@ export default function CourtCard({
   const state = session ? 'abierta' : reservation ? 'reservada' : 'libre';
   const eventType = reservation?.event_type ?? 'reserva';
   const inProgress = !!reservation && minutesOf(formatTime(reservation.start_time)) <= minutesOf(nowTimeHHMM());
+  const canOpenScheduled = reservation?.event_type === 'reserva' || reservation?.event_type === 'clase';
 
   const reservedTheme = {
     reserva: { ring: 'border-sky-200 hover:border-sky-400', band: 'from-sky-500 to-blue-600', badge: 'bg-sky-100 text-sky-800', text: 'text-sky-700', soft: 'bg-sky-50' },
@@ -118,7 +121,7 @@ export default function CourtCard({
             </div>
             <div className={`${reservedTheme.soft} rounded-xl p-3`}>
               <p className="text-[11px] font-black tracking-wide text-slate-500">{EVENT_META[eventType].label}</p>
-              <p className="font-bold text-slate-800 truncate">
+              <p className="font-bold text-slate-800 break-words max-h-28 overflow-y-auto">
                 {eventSummary(reservation) || (eventType === 'mantenimiento' ? 'Cancha bloqueada' : '-')}
               </p>
               {reservation.notes && <p className="text-sm text-slate-500 truncate">{reservation.notes}</p>}
@@ -129,14 +132,20 @@ export default function CourtCard({
         {state === 'libre' && (
           <div className="flex-1 flex flex-col items-center justify-center gap-2 py-8">
             <p className="text-slate-400 text-sm">{courtLabel(court)} disponible</p>
-            {nextEvent && (
-              <p className="text-xs font-semibold text-slate-500 bg-slate-50 rounded-lg px-3 py-1.5">
-                Próximo: {formatTime(nextEvent.start_time)} - {formatTime(nextEvent.end_time)} {EVENT_META[nextEvent.event_type].label}
-              </p>
-            )}
+
           </div>
         )}
 
+        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-3">
+          <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Próxima reserva</p>
+          {nextEvent ? (
+            <button type="button" onClick={()=>onViewReservation(nextEvent)} className="w-full text-left mt-1 hover:text-sky-700">
+              <p className="font-bold text-sm text-slate-900">{nextEvent.reservation_date === todayISO() ? 'Hoy' : formatDateShort(nextEvent.reservation_date)} · {formatTime(nextEvent.start_time)} - {formatTime(nextEvent.end_time)}</p>
+              <p className="text-xs font-semibold text-slate-500">{EVENT_META[nextEvent.event_type].label}</p>
+              <p className="text-sm font-semibold text-slate-800 break-words max-h-24 overflow-y-auto">{eventSummary(nextEvent) || 'Cancha bloqueada'}</p>
+            </button>
+          ) : <p className="text-xs text-slate-400 mt-1">Sin reservas próximas</p>}
+        </div>
         <div className="mt-4 grid gap-2 grid-cols-2">
           {state === 'libre' && (
             <>
@@ -154,13 +163,16 @@ export default function CourtCard({
               </button>
             </>
           )}
-          {state === 'reservada' && (
-            <button
-              onClick={onViewReservation}
-              className={`col-span-2 flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-sm shadow transition-colors ${EVENT_META[eventType].button}`}
-            >
-              <Eye size={18} /> {eventType === 'reserva' ? 'VER RESERVA' : 'VER DETALLE'}
-            </button>
+          {state === 'reservada' && reservation && (
+            <>
+              <button onClick={()=>onViewReservation(reservation)}
+                className={`${canOpenScheduled?'':'col-span-2'} flex items-center justify-center gap-2 py-3 rounded-xl font-bold text-xs border-2 border-slate-200 text-slate-700 hover:bg-slate-50`}>
+                <Eye size={16}/> VER DETALLE
+              </button>
+              {canOpenScheduled && <button onClick={onOpen} className="flex items-center justify-center gap-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow">
+                <PlayCircle size={16}/> ABRIR CANCHA
+              </button>}
+            </>
           )}
           {state === 'abierta' && (
             <button
