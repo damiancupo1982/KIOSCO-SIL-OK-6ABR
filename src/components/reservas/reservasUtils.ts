@@ -125,14 +125,20 @@ export const eventSummary = (r: {
   title: string;
   professor: string;
   student: string;
+  class_amount?: number | null;
+  class_series_id?: string | null;
 }) => {
   if (r.event_type === 'reserva') return `${r.titular_lot ? `Lote ${r.titular_lot} - ` : ''}${r.titular_name}`;
   if (r.event_type === 'clase')
-    return [r.professor && `Profesor: ${r.professor}`, r.student].filter(Boolean).join(' · ');
+    return [r.professor && `Profesor: ${r.professor}`, r.student, r.class_amount != null && money(r.class_amount), r.class_series_id && 'Semanal'].filter(Boolean).join(' · ');
   return r.title;
 };
 
 export const RPC_ERRORS: Record<string, string> = {
+  invalid_weekly_class: 'Complete profesor, alumno, importe, cancha y horario de la clase recurrente.',
+  invalid_amount: 'Ingrese un importe válido.',
+  permission_denied: 'No tenés permiso para modificar la agenda. Volvé a ingresar si corresponde.',
+  professor_required: 'Seleccione un profesor.',
   invalid_event: 'Tipo de evento inválido.',
   invalid_courts: 'Seleccione una cancha válida.',
   invalid_time: 'La hora de fin debe ser posterior a la hora de inicio.',

@@ -10,6 +10,7 @@ import {
   EVENT_META,
   EventType,
   formatTime,
+  formatDateLong,
   hhmmOf,
   minutesOf,
   rpcErrorMessage,
@@ -74,6 +75,8 @@ export default function EventModal({
   const [professorId, setProfessorId] = useState<string>(event?.professor_id ?? '');
   const [professorList, setProfessorList] = useState<Professor[]>([]);
   const [student, setStudent] = useState(event?.student ?? '');
+  const [classAmount, setClassAmount] = useState(event?.class_amount == null ? '' : String(event.class_amount));
+  const [repeatWeekly, setRepeatWeekly] = useState(false);
   const [notes, setNotes] = useState(event?.notes ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -128,6 +131,11 @@ export default function EventModal({
     if (minutesOf(end) <= minutesOf(start)) return setError('La hora "hasta" debe ser posterior a la hora "desde".');
     if (type === 'reserva' && !titular.name.trim()) return setError('Ingrese el nombre del titular.');
     if (type === 'torneo' && !title.trim()) return setError('Ingrese el nombre del torneo.');
+    if (type === 'clase') {
+      if (!professorId) return setError('Seleccione un profesor.');
+      if (classAmount.trim() !== '' && (!Number.isFinite(Number(classAmount)) || Number(classAmount) < 0 || Number(classAmount) > 9999999999.99)) return setError('Ingrese un importe válido.');
+      if (repeatWeekly && (!student.trim() || classAmount.trim() === '')) return setError('Ingrese el alumno o grupo y el importe de la clase recurrente.');
+    }
     if (!isEdit && !lateAcknowledged) {
       const predicted = bookingStatusAt(new Date(), date, start);
       if (predicted === 'carga_tardia' || predicted === 'carga_fuera_de_fecha') return setLateWarning(predicted);
@@ -148,16 +156,25 @@ export default function EventModal({
       p_notes: notes,
       p_professor_id: type === 'clase' && professorId ? professorId : null,
       p_user: userName,
+      ...(type === 'clase' ? {
+        p_class_amount: classAmount.trim() === '' ? null : Number(classAmount),
+        p_repeat_weekly: !isEdit && repeatWeekly,
+      } : {}),
     });
     setSaving(false);
-    if (rpcError) return setError(rpcErrorMessage(rpcError.message));
+    if (rpcError) {
+      const conflict = rpcError.message.match(/weekly_conflict:(\d{4}-\d{2}-\d{2}):\s*(.*)/);
+      return setError(conflict ? `No se guardó ninguna clase: ${formatDateLong(conflict[1])}. ${rpcErrorMessage(conflict[2])}` : rpcErrorMessage(rpcError.message));
+    }
     onSaved();
   };
 
-  const handleCancelEvent = async () => {
-    if (!event || !window.confirm(`¿Cancelar este evento (${EVENT_META[type].label})?`)) return;
+  const handleCancelEvent = async (future = false) => {
+    if (!event || !window.confirm(future
+      ? '¿Cancelar esta clase y todas las siguientes de la serie? Las clases ya realizadas no se modificarán.'
+      : `¿Cancelar este evento (${EVENT_META[type].label})?`)) return;
     setSaving(true);
-    const { error: rpcError } = await supabase.rpc('cancel_court_event', { p_group_id: event.event_group });
+    const { error: rpcError } = await supabase.rpc('cancel_court_event', { p_group_id: event.event_group, ...(future ? { p_future: true } : {}) });
     setSaving(false);
     if (rpcError) return setError(rpcErrorMessage(rpcError.message));
     onSaved();
@@ -258,6 +275,26 @@ export default function EventModal({
                 <label className={labelClass}>Alumno o grupo (opcional)</label>
                 <input value={student} disabled={!editable} onChange={(e) => setStudent(e.target.value)} className={inputClass} />
               </div>
+              <div>
+                <label className={labelClass}>Importe de la clase ($)</label>
+                <input type="number" min="0" max="9999999999.99" step="0.01" value={classAmount} disabled={!editable}
+                  onChange={(e) => setClassAmount(e.target.value)} className={inputClass} placeholder="Importe acordado" />
+                <p className="mt-1 text-xs text-slate-500">Importe de agenda; el cobro se registra por separado.</p>
+              </div>
+              {!isEdit && (
+                <label className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 cursor-pointer">
+                  <input type="checkbox" checked={repeatWeekly} disabled={saving} onChange={(e) => setRepeatWeekly(e.target.checked)} className="mt-1 h-4 w-4 accent-emerald-600" />
+                  <span>
+                    <span className="block text-sm font-semibold text-emerald-900">Clase recurrente semanalmente</span>
+                    <span className="block text-xs text-slate-600 mt-1">{repeatWeekly ? 'Se reservará el mismo día, horario y cancha todas las semanas, hasta cancelar la serie.' : 'Sin marcar: clase única.'}</span>
+                  </span>
+                </label>
+              )}
+              {event?.class_series_id && (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm text-emerald-800">
+                  Clase recurrente semanal · Los cambios en esta clase no modifican las otras.
+                </div>
+              )}
             </div>
           )}
 
@@ -292,11 +329,17 @@ export default function EventModal({
               <PlayCircle size={20} /> ABRIR CANCHA
             </button>
           )}
+          {isEdit && editable && event?.class_series_id && date >= todayISO() && (
+            <button onClick={() => handleCancelEvent(true)} disabled={saving}
+              className="w-full py-2.5 rounded-xl border border-red-200 text-sm font-semibold text-red-700 hover:bg-red-50">
+              Cancelar esta clase y las siguientes
+            </button>
+          )}
           {editable ? (
             <div className="flex gap-2">
               {isEdit && (
                 <button
-                  onClick={handleCancelEvent}
+                  onClick={() => handleCancelEvent()}
                   disabled={saving}
                   className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-red-200 text-red-600 hover:bg-red-50 font-semibold transition-colors"
                 >

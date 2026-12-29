@@ -147,6 +147,8 @@ export interface CourtReservation {
   end_time: string;
   event_type: 'reserva' | 'clase' | 'torneo' | 'mantenimiento';
   event_group: string;
+  class_amount?: number | null;
+  class_series_id?: string | null;
   title: string;
   professor: string;
   professor_id: string | null;
