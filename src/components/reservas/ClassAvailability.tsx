@@ -107,12 +107,14 @@ export default function ClassAvailability({ userName, canBook, canConfigure }: {
       }
     }
     const until = repeatWeekly ? addDaysISO(date, 364) : date;
-    const { data, error: rError } = await supabase.from('court_reservations')
+    const query = () => supabase.from('court_reservations')
       .select('id,reservation_date,start_time,end_time,professor_id,professor')
       .eq('event_type', 'clase').in('status', statuses)
-      .gte('reservation_date', date).lte('reservation_date', until).eq('professor_id', id);
-    if (rError) return 'No se pudo verificar si el profesor tiene otra clase.';
-    const conflict = (data ?? []).some(r => r.id !== event?.id && (!repeatWeekly || weekday(r.reservation_date) === day) && timeMinutes(r.start_time) < to && timeMinutes(r.end_time) > from);
+      .gte('reservation_date', date).lte('reservation_date', until);
+    const [assigned, legacy] = await Promise.all([query().eq('professor_id', id), query().is('professor_id', null)]);
+    if (assigned.error || legacy.error) return 'No se pudo verificar si el profesor tiene otra clase.';
+    const related = [...(assigned.data ?? []), ...(legacy.data ?? []).filter(r => (r.professor ?? '').trim().toLowerCase() === p.name.trim().toLowerCase())];
+    const conflict = related.some(r => r.id !== event?.id && (!repeatWeekly || weekday(r.reservation_date) === day) && timeMinutes(r.start_time) < to && timeMinutes(r.end_time) > from);
     if (conflict && !unchanged) return 'El profesor ya tiene una clase que se superpone con ese horario.';
     return null;
   }
