@@ -24,6 +24,8 @@ interface EventModalProps {
   defaultCourt?: number;
   defaultDate?: string;
   defaultTime?: string;
+  defaultProfessor?: Pick<Professor, 'id' | 'name'>;
+  validateClassSlot?: (values: { professorId: string; date: string; start: string; end: string; repeatWeekly: boolean; event?: CourtReservation }) => Promise<string | null>;
   userName: string;
   onClose: () => void;
   onSaved: () => void;
@@ -49,6 +51,8 @@ export default function EventModal({
   defaultCourt = 0,
   defaultDate,
   defaultTime,
+  defaultProfessor,
+  validateClassSlot,
   userName,
   onClose,
   onSaved,
@@ -72,8 +76,8 @@ export default function EventModal({
     is_socio: false,
   });
   const [title, setTitle] = useState(event?.title ?? '');
-  const [professor, setProfessor] = useState(event?.professor ?? '');
-  const [professorId, setProfessorId] = useState<string>(event?.professor_id ?? '');
+  const [professor, setProfessor] = useState(event?.professor ?? defaultProfessor?.name ?? '');
+  const [professorId, setProfessorId] = useState<string>(event?.professor_id ?? defaultProfessor?.id ?? '');
   const [professorList, setProfessorList] = useState<Professor[]>([]);
   const [classPlayers, setClassPlayers] = useState<CourtPlayer[]>(() => {
     const saved = event?.scheduled_players;
@@ -151,6 +155,12 @@ export default function EventModal({
       if (predicted === 'carga_tardia' || predicted === 'carga_fuera_de_fecha') return setLateWarning(predicted);
     }
     setSaving(true);
+    if (type === 'clase' && validateClassSlot) {
+      try {
+        const validation = await validateClassSlot({ professorId, date, start, end, repeatWeekly: !isEdit && repeatWeekly, event });
+        if (validation) { setSaving(false); setError(validation); return; }
+      } catch { setSaving(false); setError('No se pudo verificar la disponibilidad del profesor.'); return; }
+    }
     const { error: rpcError } = await supabase.rpc('save_court_event', {
       p_group_id: event?.event_group ?? null,
       p_event_type: type,

@@ -11,12 +11,13 @@ import CuentaCorriente from './CuentaCorriente';
 import Compras from './Compras';
 import Socios from './Socios';
 import Reservas from './reservas/Reservas';
+import ClassAvailability from './reservas/ClassAvailability';
 import Profesores from './profesores/Profesores';
 import LiquidacionProfesores from './profesores/LiquidacionProfesores';
 
 import Clases from './Clases';
 import { Operator } from '../lib/access';
-type View = 'clases' | 'ventas' | 'stock' | 'caja' | 'reportes' | 'configuracion' | 'movimientos' | 'cuentacorriente' | 'compras' | 'socios' | 'reservas' | 'profesores' | 'liquidacion';
+type View = 'disponibilidad' | 'clases' | 'ventas' | 'stock' | 'caja' | 'reportes' | 'configuracion' | 'movimientos' | 'cuentacorriente' | 'compras' | 'socios' | 'reservas' | 'profesores' | 'liquidacion';
 
 interface DashboardProps {
   elevated:boolean; enter:()=>void; leaveOwner:()=>void;
@@ -173,6 +174,7 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
   const menuItems = [
     { id: 'ventas' as View, label: 'Ventas', icon: ShoppingCart, color: 'from-emerald-500 to-teal-600' },
     { id: 'reservas' as View, label: 'Reservas', icon: CalendarDays, color: 'from-sky-500 to-blue-600' },
+    { id: 'disponibilidad' as View, label: 'Disponibilidad de clases', icon: CalendarDays, color: 'from-teal-500 to-emerald-600' },
     { id:'clases' as View,label:'Clases',icon:GraduationCap,color:'from-teal-600 to-cyan-700' },
     { id: 'stock' as View, label: 'Inventario', icon: Package, color: 'from-blue-500 to-cyan-600' },
     { id: 'movimientos' as View, label: 'Movimientos', icon: Clock, color: 'from-teal-500 to-emerald-600' },
@@ -184,7 +186,7 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
     { id: 'liquidacion' as View, label: 'Liquidación', icon: Wallet, color: 'from-amber-500 to-orange-600' },
     { id: 'reportes' as View, label: 'Reportes', icon: BarChart3, color: 'from-orange-500 to-red-600' },
     { id: 'configuracion' as View, label: 'Configuración', icon: Settings, color: 'from-gray-500 to-slate-600' },
-  ].filter(item=>operator.modules.includes(item.id));
+  ].filter(item=>item.id === 'disponibilidad' ? operator.modules.includes('reservas') : operator.modules.includes(item.id));
 
   const currentItem = menuItems.find(item => item.id === currentView);
 
@@ -363,6 +365,7 @@ export default function Dashboard({ shift:activeShift, onCloseShift,operator,log
                 {currentView === 'profesores' && <Profesores />}
                 {currentView === 'liquidacion' && <LiquidacionProfesores userName={shift?.user_name ?? ''} shiftId={shift?.id ?? null} />}
                 {currentView === 'reservas' && <Reservas shift={shift} />}
+                {currentView === 'disponibilidad' && <ClassAvailability userName={shift?.user_name ?? ''} canBook={!!shift} canConfigure={elevated || operator.modules.includes('profesores')} />}
                 {currentView === 'reportes' && <Reportes />}
                 {currentView === 'configuracion' && operator.admin && <Configuracion />}</>}
               </div>
