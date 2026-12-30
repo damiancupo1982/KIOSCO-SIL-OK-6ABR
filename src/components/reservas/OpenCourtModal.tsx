@@ -16,8 +16,10 @@ interface OpenCourtModalProps {
 const emptyPlayer = (): CourtPlayer => ({ lot: '', name: '', socio_id: null, is_socio: false });
 
 export default function OpenCourtModal({ court, reservation, session, userName, onClose, onDone }: OpenCourtModalProps) {
-  const isClass = (session?.event_type ?? reservation?.event_type) === 'clase';
-  const linked = !!(reservation || session?.reservation_id || isClass);
+  const [manual, setManual] = useState(false);
+  const activeReservation = manual ? undefined : reservation;
+  const isClass = (session?.event_type ?? activeReservation?.event_type) === 'clase';
+  const linked = !!(activeReservation || session?.reservation_id || isClass);
   const maxPlayers = isClass ? 50 : 4;
   const [players, setPlayers] = useState<CourtPlayer[]>(() => {
     if (session) return isClass ? (session.players.length ? session.players.map(p=>({...p})) : [emptyPlayer()]) : [0,1,2,3].map(i=>session.players[i] ?? emptyPlayer());
@@ -35,9 +37,20 @@ export default function OpenCourtModal({ court, reservation, session, userName, 
     setPlayers(prev=>[...prev,emptyPlayer()]);
     setRowIds(prev=>[...prev,rowId.current++]);
   };
+  const clearReservation = () => {
+    setManual(true);
+    setPlayers(Array.from({length:4}, emptyPlayer));
+    setRowIds(Array.from({length:4}, () => rowId.current++));
+    setError('');
+  };
   const removePlayer = (i:number) => {
+    const remaining = players.filter((_,j)=>i!==j);
+    if (!session && activeReservation && !remaining.some(p => p.name.trim() || p.lot.trim())) {
+      clearReservation();
+      return;
+    }
     if (players.length===1) { setPlayers([emptyPlayer()]); return; }
-    setPlayers(prev=>prev.filter((_,j)=>i!==j));
+    setPlayers(remaining);
     setRowIds(prev=>prev.filter((_,j)=>i!==j));
   };
   const [saving, setSaving] = useState(false);
@@ -80,9 +93,9 @@ export default function OpenCourtModal({ court, reservation, session, userName, 
 
     const { data, error: rpcError } = await supabase.rpc('open_court_session', {
       p_court: court,
-      p_reservation_id: reservation?.id ?? null,
+      p_reservation_id: activeReservation?.id ?? null,
       ...titularFields,
-      p_professor_id: reservation?.professor_id ?? null,
+      ...(manual && reservation ? {p_skip_reservation_id: reservation.id} : {p_professor_id: activeReservation?.professor_id ?? null}),
       p_user: userName,
     });
     setSaving(false);
@@ -111,12 +124,14 @@ export default function OpenCourtModal({ court, reservation, session, userName, 
         </div>
 
         <div className="p-6 space-y-3 overflow-y-auto">
-          {reservation && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-            <strong>{isClass ? 'Clase agendada' : 'Reserva agendada'} · {formatTime(reservation.start_time)} a {formatTime(reservation.end_time)}</strong>
-            {isClass && reservation.professor && <p>Profesor: {reservation.professor}</p>}
-            {isClass && reservation.class_amount != null && <p>Importe acordado en Agenda: {money(reservation.class_amount)}</p>}
+          {activeReservation && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <strong>{isClass ? 'Clase agendada' : 'Reserva agendada'} · {formatTime(activeReservation.start_time)} a {formatTime(activeReservation.end_time)}</strong>
+            {isClass && activeReservation.professor && <p>Profesor: {activeReservation.professor}</p>}
+            {isClass && activeReservation.class_amount != null && <p>Importe acordado en Agenda: {money(activeReservation.class_amount)}</p>}
             <p className="text-xs mt-1">Los jugadores están precargados. Revisá los datos y completá los lotes faltantes.</p>
+            {!session && <button type="button" disabled={saving} onClick={clearReservation} className="mt-2 px-3 py-1.5 rounded-lg bg-white border border-emerald-300 font-semibold text-sm text-emerald-900 hover:bg-emerald-100">Abrir sin esta reserva</button>}
           </div>}
+          {manual && reservation && <p className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">Apertura manual. La reserva original sigue en Agenda y no se vinculará a este turno.</p>}
           <fieldset disabled={saving} className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {players.map((p, i) => (
               <div className="relative" key={rowIds[i]}>

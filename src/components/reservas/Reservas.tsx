@@ -12,6 +12,7 @@ import ReservationsCalendar from './ReservationsCalendar';
 import TurnosHistory from './TurnosHistory';
 import {
   COURTS,
+  addDaysISO,
   courtLabel,
   EventType,
   formatClock,
@@ -100,6 +101,18 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
     const pending = pendingReservations.filter(r => r.court===court && (r.reservation_date>today || (r.reservation_date===today && minutesOf(formatTime(r.end_time))>now)));
     const current = pending.find(r=>r.reservation_date===today && minutesOf(formatTime(r.start_time))<=now);
     return { current, next:pending.find(r=>r.id!==current?.id), first:pending[0] };
+  };
+
+  // The card keeps showing the actual current event, but opening can prefill
+  // an upcoming reservation or class up to ten minutes before it starts.
+  const openingReservation = (court: number) => {
+    const { current, next } = courtEvents(court);
+    if (current) return current;
+    if (!next || !['reserva', 'clase'].includes(next.event_type)) return undefined;
+    const today = todayISO();
+    const offset = next.reservation_date === today ? 0 : next.reservation_date === addDaysISO(today, 1) ? 1440 : Infinity;
+    const remaining = offset + minutesOf(formatTime(next.start_time)) - minutesOf(nowTimeHHMM());
+    return remaining >= 0 && remaining <= 10 ? next : undefined;
   };
 
   if (turnoId) {
@@ -201,7 +214,7 @@ export default function Reservas({ shift }: { shift: Shift | null }) {
                 nextEvent={nextEvent}
                 onSchedule={() => setEventDraft({ type: 'reserva', court })}
                 onOpen={() => {
-                  const {current: active} = courtEvents(court);
+                  const active = openingReservation(court);
                   if (active && !['reserva','clase'].includes(active.event_type)) {
                     setEventDraft({type:active.event_type,court,event:active}); return;
                   }
