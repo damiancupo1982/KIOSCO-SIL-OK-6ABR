@@ -25,6 +25,7 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
   const [loadError, setLoadError] = useState('');
   const [showCheckout, setShowCheckout] = useState(false);
   const [showPlayers, setShowPlayers] = useState(false);
+  const [classFeeDraft, setClassFeeDraft] = useState('');
   const [, setTick] = useState(0);
 
   const loadItems = useCallback(async () => {
@@ -68,6 +69,8 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
   const isLate = !!session?.is_late_entry;
   const lessons = items.filter(i => products.some(p => p.id === i.product_id && p.requires_professor));
   const splitClass = lessons.length > 0 || session?.event_type === 'clase';
+  const classSession = session?.event_type === 'clase';
+  const missingLesson = isOpen && classSession ? lessons.find(item => Number(item.price) <= 0) : undefined;
   const total = items.reduce((s, i) => s + Number(i.price) * (isOpen && lessons.includes(i) ? session?.players.length || 1 : i.quantity), 0);
   const guestItem = items.find((i) => i.kind === 'invitado');
   const productItems = items.filter((i) => i.kind !== 'invitado');
@@ -317,7 +320,7 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
                 <div
                   key={i}
                   className={`flex items-center justify-between rounded-xl px-3 py-2.5 border-2 ${
-                    p.is_socio ? 'border-emerald-300 bg-emerald-50' : 'border-red-200 bg-red-50'
+                    p.is_socio ? 'border-emerald-300 bg-emerald-50' : classSession ? 'border-sky-200 bg-sky-50' : 'border-red-200 bg-red-50'
                   }`}
                 >
                   <div className="min-w-0">
@@ -333,8 +336,8 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
                       <CheckCircle2 size={14} /> SOCIO
                     </span>
                   ) : (
-                    <span className="flex items-center gap-1 text-xs font-bold text-red-700">
-                      <UserX size={14} /> INVITADO
+                    <span className={classSession ? 'flex items-center gap-1 text-xs font-bold text-sky-700' : 'flex items-center gap-1 text-xs font-bold text-red-700'}>
+                      {classSession ? <><GraduationCap size={14} /> ALUMNO SIN CARNET</> : <><UserX size={14} /> INVITADO</>}
                     </span>
                   )}
                 </div>
@@ -377,6 +380,13 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
 
         <div className="bg-white rounded-2xl border-2 border-emerald-200 p-5 shadow-xl h-fit space-y-4">
           <h4 className="text-lg font-bold text-slate-800">Consumos</h4>
+          {classSession && <div className="rounded-xl bg-teal-50 border border-teal-200 p-3 text-sm text-teal-800"><strong>Clase agendada</strong>{session.professor_name && <p>Profesor: {session.professor_name}</p>}<p>La tarifa se aplica a cada uno de los {session.players.length} jugadores.</p></div>}
+          {missingLesson && <form onSubmit={e => { e.preventDefault(); if (Number(classFeeDraft) > 0 && Number.isFinite(Number(classFeeDraft))) void updateItemPrice(missingLesson, classFeeDraft); }} className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 space-y-2">
+            <label htmlFor="class-fee-required" className="block text-sm font-bold text-amber-900">Ingresá el importe de la clase por jugador</label>
+            <input id="class-fee-required" type="number" min="0.01" step="0.01" required autoFocus placeholder="Precio por persona" value={classFeeDraft} onChange={e=>setClassFeeDraft(e.target.value)} className="w-full border border-amber-300 rounded-lg px-3 py-2"/>
+            <button type="submit" disabled={busy || !Number.isFinite(Number(classFeeDraft)) || Number(classFeeDraft)<=0} className="w-full rounded-lg bg-amber-600 text-white font-bold py-2 disabled:opacity-50">Guardar precio</button>
+            <p className="text-xs text-amber-800">No se puede cobrar la clase sin completar este importe.</p>
+          </form>}
           <div className="space-y-2 max-h-[340px] overflow-y-auto">
             {items.length === 0 && <p className="text-sm text-slate-400 text-center py-6">Sin consumos</p>}
             {guestItem && (
@@ -394,7 +404,7 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
                   <span className="font-semibold text-slate-800">
                     {item.product_name} {isOpen && lessons.includes(item) ? '· Precio por jugador × ' + session.players.length : '×' + item.quantity}
                   </span>
-                  {products.find((product) => product.id === (item.product_id ?? ''))?.requires_professor ? (
+                  {missingLesson?.id === item.id ? <span className="font-semibold text-amber-700">Precio pendiente</span> : products.find((product) => product.id === (item.product_id ?? ''))?.requires_professor ? (
                     <div className="flex items-center gap-1.5">
                       <span className="text-slate-500">$</span>
                       <input
@@ -479,7 +489,7 @@ export default function TurnoView({ sessionId, shift, onBack, onClosed }: TurnoV
             <div className="space-y-2">
               <button
                 onClick={handleCloseTurno}
-                disabled={busy}
+                disabled={busy || !!missingLesson}
                 className="w-full flex items-center justify-center gap-2 py-4 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white font-bold shadow-lg transition-colors"
               >
                 <Lock size={20} /> CERRAR TURNO
